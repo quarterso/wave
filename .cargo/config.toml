@@ -1,0 +1,10 @@
+# The C runtime is linked in on Windows, and a program gets a stack of 8 MB there, as on Linux.
+[target.x86_64-pc-windows-gnu]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=-static", "-C", "link-arg=-Wl,--stack,8388608"]
+
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/STACK:8388608"]
+
+# One command for this app and its command line.
+[alias]
+app = "build --release -p wavefront -p wavefront-ui -p quarter-launch"

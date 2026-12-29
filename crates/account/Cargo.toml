@@ -1,0 +1,32 @@
+[package]
+name = "quarter-account"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Signing code for the account server and for tools. Apps never turn this on,
+# so a shipped app holds no code path that makes a token.
+issue = []
+# Device sign-in over HTTPS (ureq, rustls with aws-lc-rs, webpki roots). Off by default: an app turns it on only for its
+# sign-in screen, and nothing in this crate makes a request unless the person signs in (see src/signin.rs).
+http = ["dep:ureq", "ureq/rustls"]
+# The same requests in plain HTTP, for an account service on this computer only (http://localhost, http://127.0.0.1).
+# No TLS library at all. An app turns this on while no account service is deployed.
+http-local = ["dep:ureq"]
+# The app token in the OS keychain (keyring: Keychain Services, Credential Manager, Secret Service).
+keychain = ["dep:keyring"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+# Ed25519 signatures (dalek-cryptography, the standard Rust choice).
+ed25519-dalek = "3"
+# base64url without padding for the two token segments.
+base64 = "0.22"
+# A number for this computer, made by chance.
+getrandom = "0.2"
+ureq = { version = "=3.6.0", optional = true, default-features = false }
+keyring = { version = "4.2", optional = true }
+

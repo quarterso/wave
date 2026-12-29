@@ -1,0 +1,11 @@
+[package]
+name = "quarter-launch"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+publish.workspace = true
+description = "A few kilobytes that pass a command line on to the app's own program, so that an app's engine is shipped once."
+
+[[bin]]
+name = "quarter-launch"
+path = "src/main.rs"

@@ -1,0 +1,5 @@
+# Made-up names. Each line is typed by the person it names.
+Statement: Measured on bench 3 at 23 C, one eye, after a warm-up of 30 minutes.
+Prepared by: Ana Ruiz | 2026-12-17
+Checked by: Ben Lee | 2026-12-18
+Approved by:

@@ -1,0 +1,12 @@
+# Made-up example numbers. Not a real product.
+# The field column names the point. Luminance in cd/m2. No illuminance was measured.
+quantity,frequency,field,value,unit
+luminance,,P1,280,cd/m2
+luminance,,P2,310,cd/m2
+luminance,,P3,270,cd/m2
+luminance,,P4,320,cd/m2
+luminance,,P5,350,cd/m2
+luminance,,P6,315,cd/m2
+luminance,,P7,240,cd/m2
+luminance,,P8,300,cd/m2
+luminance,,P9,265,cd/m2

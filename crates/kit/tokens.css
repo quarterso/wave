@@ -1,0 +1,48 @@
+/* Made from crates/kit/tokens.json by quarter-kit (tokens::css). Do not edit by hand. */
+:root,
+[data-theme="light"] {
+  --q-bg: #fafafa;
+  --q-surface: #ffffff;
+  --q-fill: #efefef;
+  --q-pill: #ffffff;
+  --q-text: #1a1a1a;
+  --q-text-muted: #5c5c5c;
+  --q-text-subtle: #6b6b6b;
+  --q-line: #ebebeb;
+  --q-accent: #2b7ff5;
+  --q-accent-soft: #eaf1fe;
+  --q-shadow-float: 0 4px 16px rgba(0, 0, 0, 0.07);
+  --q-radius-card: 18px;
+  --q-radius-pill: 999px;
+  --q-radius-tile: 10px;
+  --q-space-1: 4px;
+  --q-space-2: 8px;
+  --q-space-3: 12px;
+  --q-space-4: 16px;
+  --q-space-5: 24px;
+  --q-space-6: 32px;
+  --q-motion-fast: 120ms;
+  --q-motion-base: 150ms;
+  --q-ease: cubic-bezier(0.2, 0, 0, 1);
+  --q-gradient: linear-gradient(45deg, #2172e9, #2b7ff5, #3596f9);
+}
+[data-theme="dark"] {
+  --q-bg: #111111;
+  --q-surface: #1a1a1a;
+  --q-fill: #242424;
+  --q-pill: #2a2a2a;
+  --q-text: #ededed;
+  --q-text-muted: #a6a6a6;
+  --q-text-subtle: #969696;
+  --q-line: #262626;
+  --q-accent: #2b7ff5;
+  --q-accent-soft: #1a2333;
+  --q-shadow-float: 0 4px 16px rgba(0, 0, 0, 0.4);
+  --q-gradient: linear-gradient(45deg, #3685fe, #3f92ff, #4aa9ff);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --q-motion-fast: 0ms;
+    --q-motion-base: 0ms;
+  }
+}

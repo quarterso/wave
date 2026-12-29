@@ -1,0 +1,14 @@
+# Made-up example numbers, not a measured beam: a focus of 200 um at 150 mm, M squared 1.3, 1064 nm, with 1 % of noise.
+position (mm), d4sigma diameter (um)
+70, 728
+80, 643
+90, 564
+130, 265
+138, 224
+146, 203
+154, 205
+162, 228
+170, 268
+210, 562
+220, 649
+230, 729

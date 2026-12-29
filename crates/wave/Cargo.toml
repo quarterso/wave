@@ -1,0 +1,9 @@
+[package]
+name = "quarter-wave"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+publish.workspace = true
+description = "Digital waves: read what a simulator or a logic analyser wrote, look up any moment at once, compare two runs, and read UART, I2C, SPI and CAN out of them. No other crates."
+
+[dependencies]

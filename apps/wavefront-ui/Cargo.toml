@@ -1,0 +1,31 @@
+[package]
+name = "wavefront-ui"
+version = "0.0.1"
+edition = "2024"
+license.workspace = true
+publish.workspace = true
+description = "Wave: the window. The engine and the command line live in apps/wavefront."
+
+[[bin]]
+name = "wavefront-app"
+path = "src/main.rs"
+
+[dependencies]
+wavefront = { path = "../wavefront" }
+quarter-kit = { path = "../../crates/kit" }
+quarter-report = { path = "../../crates/report" }
+quarter-settings = { path = "../../crates/settings" }
+quarter-launch = { path = "../../crates/launch" }
+quarter-link = { path = "../../crates/link" }
+quarter-shell = { workspace = true }
+serde_json = { workspace = true }
+env_logger = { version = "0.11", default-features = false }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "66c3bc717f3930b216031296cecaadd5b5f78767" }
+gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "66c3bc717f3930b216031296cecaadd5b5f78767", features = ["x11", "wayland", "font-kit"] }
+
+[dev-dependencies]
+# A window of GPUI's own test platform: the files are opened and a line is typed, as a person does.
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "66c3bc717f3930b216031296cecaadd5b5f78767", features = ["test-support"] }
+
+[build-dependencies]
+winresource = "0.1"

@@ -1,0 +1,6 @@
+# Made-up example numbers. Not a real product.
+# A made-up display measured at nine points, P1 to P9 (a 3 by 3 map).
+luminance, point P5, >= 300 cd/m2
+luminance, whole field, >= 250 cd/m2, 9 points
+luminance uniformity, min/max, >= 65 %, 9 points
+illuminance uniformity, min/max, >= 70 %

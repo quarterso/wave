@@ -1,0 +1,4 @@
+# Made-up example numbers for a pancake VR lens. Not a real product.
+mtf, 30 lp/mm, field 0.7, >= 0.35
+distortion, field 0.85, <= 2 %
+eye relief, >= 12 mm

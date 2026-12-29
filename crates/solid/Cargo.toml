@@ -1,0 +1,11 @@
+[package]
+name = "quarter-solid"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+publish.workspace = true
+description = "Parts in three dimensions for the Quarter apps: read a mesh, measure it, compare two versions, and draw it. No window."
+
+[dependencies]
+spade = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }

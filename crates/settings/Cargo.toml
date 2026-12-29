@@ -1,0 +1,10 @@
+[package]
+name = "quarter-settings"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+publish.workspace = true
+description = "Settings of the Quarter apps: one file that every app shares, one for each app, and the list of what can be set."
+
+[dependencies]
+serde_json = { workspace = true }

@@ -1,0 +1,13 @@
+# Made-up example numbers. One row per measured point.
+quantity,frequency,field,value,unit,orientation
+mtf,10 lp/mm,0.0,0.82,,
+mtf,30 lp/mm,0.0,0.58,,
+mtf,10 lp/mm,0.7,0.61,,
+mtf,30 lp/mm,0.7,0.41,,tangential
+mtf,30 lp/mm,0.7,0.28,,sagittal
+mtf,30 lp/mm,1.0,0.22,,
+distortion,,0.5,-0.6,%,
+distortion,,1.0,-2.4,%,
+eyebox width,,,11.5,mm,
+eyebox height,,,9.0,mm,
+eye relief,,,13.5,mm,

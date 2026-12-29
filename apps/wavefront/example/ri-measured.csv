@@ -1,0 +1,5 @@
+# made-up example numbers
+quantity,frequency,field,value,unit
+relative illumination,,0,100,%
+relative illumination,,0.5,88,%
+relative illumination,,1.0,22,%

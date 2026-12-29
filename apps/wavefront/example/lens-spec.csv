@@ -1,0 +1,15 @@
+# Made-up example numbers. Not a real product.
+spot rms radius, field 0.7, 550 nm, centroid, 4 rays, <= 3.6 um
+encircled energy, radius 10 um, field 0, 550 nm, >= 80 %
+chromatic aberration, lateral, field 1.0, 486.1 nm to 656.3 nm, <= 6 um
+chromatic aberration, longitudinal, 486.1 nm to 656.3 nm, <= 0.2 mm, at 20 C
+field curvature, fields 0 .. 1, <= 0.05 mm
+astigmatism, fields 0 .. 1, <= 0.08 mm
+best focus, 30 lp/mm, field 0.7, -0.06 .. 0.06 mm
+depth of focus, 30 lp/mm, field 0.7, mtf >= 0.3, >= 0.2 mm
+focus shift, wavelength, reference 550 nm, 486.1 nm .. 656.3 nm, <= 0.2 mm, at 20 C
+focus shift, temperature, reference 20 C, -20 C .. 60 C, <= 0.05 mm, at 550 nm
+binocular alignment, vertical, <= 0.05 deg
+binocular alignment, rotation, -0.2 .. 0.2 deg
+luminous intensity, field 0, >= 100 cd
+luminous flux, >= 500 lm

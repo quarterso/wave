@@ -1,0 +1,37 @@
+[package]
+name = "quarter-kit"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+publish.workspace = true
+description = "The window kit of the Quarter apps: title bar, colours, icons, controls, motion and scrollbar, drawn with GPUI."
+
+[features]
+# "Sign in" in the settings, against an account service on this computer only. An app turns it on.
+signin = ["quarter-account/http-local"]
+# A key for trying licences, read from QUARTER_ACCOUNT_TRY, for a developer with apps/accounts. Off by default.
+# Never turn it on in a manifest, a release script or a default. A release build ignores it even when it is on.
+account-try = []
+
+[dependencies]
+quarter-account = { path = "../account" }
+quarter-shell = { workspace = true }
+quarter-settings = { path = "../settings" }
+quarter-solid = { path = "../solid" }
+quarter-plan = { path = "../plan" }
+quarter-report = { path = "../report" }
+quarter-wave = { path = "../wave" }
+quarter-versions = { path = "../versions" }
+image = { version = "0.25", default-features = false }
+serde_json = { workspace = true }
+sha2 = "0.10"
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "66c3bc717f3930b216031296cecaadd5b5f78767" }
+
+[dev-dependencies]
+# A window of GPUI's own test platform, to press on the title bar in a test.
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "66c3bc717f3930b216031296cecaadd5b5f78767", features = ["test-support"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }

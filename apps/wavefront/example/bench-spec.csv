@@ -1,0 +1,5 @@
+# The spec for bench-table.txt. Example numbers, not a real product.
+mtf, 30 lp/mm, field 0, >= 0.50
+mtf, 30 lp/mm, field 0.7, >= 0.35
+distortion, field 1.0, <= 2 %
+mtf, 40 lp/mm, field 0.7, >= 0.20

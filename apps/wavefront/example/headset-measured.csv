@@ -1,0 +1,20 @@
+# Made-up example numbers. Not a real product. One eye.
+# P5 is the centre of the display, P1 to P4 its corners.
+quantity,frequency,field,value,unit
+field of view horizontal,,,96,deg
+half field of view vertical,,,46,deg
+pixels per degree,,0,16.0,ppd
+chromaticity x,,P1,0.3150,
+chromaticity y,,P1,0.3300,
+chromaticity x,,P2,0.3190,
+chromaticity y,,P2,0.3350,
+chromaticity x,,P3,0.3140,
+chromaticity y,,P3,0.3320,
+chromaticity x,,P4,0.3170,
+chromaticity y,,P4,0.3310,
+chromaticity x,,P5,0.3157,
+chromaticity y,,P5,0.3330,
+wavefront error rms,,0,0.05,waves at 550 nm
+wavefront error peak to valley,,0,0.25,waves at 550 nm
+mtf,11.52 cycles/degree,0,0.41,
+mtf,11.52 cycles/degree,0.7,0.33,

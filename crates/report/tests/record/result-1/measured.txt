@@ -1,0 +1,28 @@
+quarter result 1
+what	measured
+by	Voltage	0.1.1	9bb5e8d4c2a1
+for	Entropy
+unit-name	board-03
+product	flight-computer
+serial	SN-0003
+revision	C
+stage	design-verification
+method	test
+attempt	1
+measured-at	2026-12-14T09:31:07Z
+firmware	1da23e542a6811e7cdc6a0b86514e5772f536a19df0ed5144fe8b38b6b9c616d	9f3a6c1d2b7e	clean
+condition	supply	5.25	V
+condition	temperature	25	degC
+instrument	SCOPE-014	Rigol	DS1054Z	DS1ZA204500731
+source	49a907f87cc3fe5ee460caa2f8ded1e871438e9c4613a2a971a2c58659ea2676	ff2938fc93da910da2c265cbd821cfa0dc96b2ab2a905e12a5b4c47476a12b63	data	clk.csv
+source	1db34783e089b8ed7119e4259b49c27cec1b93f43f1980ebff6bf8631aa6d946	1db34783e089b8ed7119e4259b49c27cec1b93f43f1980ebff6bf8631aa6d946	limits	limits.txt
+source	cbf35ef4d91aee63cab5859d5e36867f75f1e7aaeaa37a00244dca8165e9ae4d	cbf35ef4d91aee63cab5859d5e36867f75f1e7aaeaa37a00244dca8165e9ae4d	data	rail.csv
+skipped	1f64316200926e5edfd77cc5a267bbb2776c41d6383565e8c22729a0dd3f5747	scope.png	not a CSV or TSV file
+capture	clk.csv	2000	0.000000004
+capture	rail.csv	1200	0.00001
+columns	item	quantity	place	from	verdict	value	unit	low	high	doubt	flags	requirement	why
+row	3V3 rail	mean	CH1	rail.csv	pass	3.291	V	3.25	3.35	0.008	-	R-112	-
+row	8 MHz clock	frequency	CH2	clk.csv	pass	7999984.5	Hz	7999840	8000160	0.5	-	-	-
+row	8 MHz clock	rise	CH2	clk.csv	not-checked	-	s	-	0.000001	-	-	R-140	No complete edge found. An edge has to go from one level to the other and be well above the noise.
+note	clk.csv	The last row has no line break, as in a file that was cut off. It is left out.
+end	3 rows	1 not checked	0 unread	1 skipped	body 6a569b21a9739086e1cb65d998395ab956c28097555c767da6350191314c4a1b

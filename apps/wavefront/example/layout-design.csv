@@ -1,0 +1,7 @@
+# Made-up example numbers, not a real design.
+# Two lenses with a stop halfway between them, object at infinity, then a near object.
+train, lens 50 mm, space 10 mm, stop 10 mm, space 10 mm, lens 50 mm, entrance pupil diameter >= 12 mm
+train, lens 50 mm, space 10 mm, stop 10 mm, space 10 mm, lens 50 mm, exit pupil position -15 .. -10 mm
+train, lens 50 mm, space 10 mm, stop 10 mm, space 10 mm, lens 50 mm, f number <= 2.4
+train, space 200 mm, lens 50 mm, space 10 mm, stop 10 mm, space 10 mm, lens 50 mm, image distance <= 30 mm
+display, pixels 2064, field of view 96 deg, average pixels per degree >= 20 ppd

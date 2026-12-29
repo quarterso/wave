@@ -1,0 +1,20 @@
+quarter handover 1
+what	measured
+by	Voltage 0.0.5
+for	Entropy
+unit-name	board-03
+serial	SN-0003
+revision	B
+condition	25 C, 5.0 V in
+source	9eadc5785cf729396977ece92ae58cfa27b8dbb1e76f09f440e0c5498ac91e5d	5b71743c8632627e52b61bd94fd9f368acb4327d6a92e33f8a314f926a6cfe04	clk.csv
+source	8a46fd6fc3d79d419361a7043d0365b6dfeb6b92da9e376450898ff88d9cea00	8a46fd6fc3d79d419361a7043d0365b6dfeb6b92da9e376450898ff88d9cea00	limits.txt
+source	fdf0d7533af5b16df5f12f5b4d22f35742db435d36b424d8fb72525b89182659	fdf0d7533af5b16df5f12f5b4d22f35742db435d36b424d8fb72525b89182659	rail.csv
+skipped	8f8cbb7dcf46e0bc7d53265749a6c17d116093a6ba95e442764060c76fd4a86c	scope.png	not a CSV or TSV file
+capture	clk.csv	2000	0.000000004
+capture	rail.csv	1200	0.00001
+columns	signal	quantity	channel	from	verdict	value	unit	low	high	doubt	flags	why
+row	CH1	mean	CH1	rail.csv	held	3.291	V	3.2	3.4	0.08	-	-
+row	clk*.csv: CH2	frequency	CH2	clk.csv	held	7999984.5	Hz	7999840	8000160	0.5	-	-
+row	clk*.csv: CH2	rise	CH2	clk.csv	not-checked	-	s	-	0.000001	-	-	No complete edge found. An edge has to go from one level to the other and be well above the noise.
+note	clk.csv	The last row has no line break, as in a file that was cut off. It is left out.
+end	3 rows	1 not checked	1 skipped	body d7347e1fddefc169b1d16ac4ed356139dfe9c0add8b745da2d6583ec827c6d9b

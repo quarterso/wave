@@ -1,0 +1,15 @@
+Quarter Wave
+Copyright 2026 Martin Muskov
+
+The licence in LICENSE does not give a right to use the name "Quarter", the name of the app as a brand, or the logos and marks in crates/kit/assets/brand
+and the app icons. A changed version must use its own name and marks.
+
+Third-party material in this tree keeps its own licence:
+
+- Geist and Geist Mono fonts: SIL Open Font License 1.1 (crates/kit/assets/fonts/OFL.txt)
+- Lucide icons: ISC (crates/kit/assets/LUCIDE-LICENSE.txt)
+- CIE colour tables: CC BY-SA 4.0 (apps/wavefront/data/cie/LICENSE). The values
+  made from them stay under CC BY-SA 4.0.
+
+Libraries are fetched by Cargo and are not part of this tree. Each keeps its own
+licence. A built program must carry their notices.

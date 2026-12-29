@@ -1,0 +1,14 @@
+# Made-up example numbers. Not a real product.
+# The focal length is no requirement: it lets lp/mm meet cycles/degree at field 0.
+focal length, 22 mm
+field of view, horizontal, >= 95 deg
+field of view, vertical, >= 90 deg
+pixels per degree, field 0, >= 20 ppd
+white point, 1931 xy, 0.3127 0.3290, point P5, <= 0.005
+colour uniformity, 1976 u'v', largest pair, <= 0.010, 5 points
+colour temperature, McCamy, point P5, 6000 .. 6500 K
+wavefront error, rms, field 0, <= 0.07 waves at 550 nm
+wavefront error, peak to valley, field 0, <= 150 nm
+strehl ratio, Marechal at 550 nm, field 0, >= 0.8
+mtf, 30 lp/mm, field 0, >= 0.35
+mtf, 30 lp/mm, field 0.7, >= 0.30

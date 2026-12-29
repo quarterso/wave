@@ -1,0 +1,12 @@
+[package]
+name = "quarter-report"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "What an engineer hands in: limits with held, crossed or not checked, one page, one Excel workbook, and what they are made of."
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+sha2 = "0.10"
+zip = { version = "2", default-features = false, features = ["deflate"] }

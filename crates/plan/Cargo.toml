@@ -1,0 +1,11 @@
+[package]
+name = "quarter-plan"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+publish.workspace = true
+description = "Flat drawings for every Quarter app: lines, areas and words on layers, such as a circuit board or a schematic. Drawn without a window."
+
+[dependencies]
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+ttf-parser = "0.25"

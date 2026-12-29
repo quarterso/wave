@@ -1,0 +1,4 @@
+# Made-up example numbers for a pancake VR lens. Not a real product.
+relative illumination, field 1.0, >= 25 %
+relative illumination, fields 0 .. 1.0, >= 20 %
+relative illumination, field 0.85, >= 30 %

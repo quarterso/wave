@@ -1,0 +1,11 @@
+# The layout of bench-table.txt: what each column is. Written once, used for each new table.
+separator = tab
+decimal = point
+heading starts with = Frequency
+frequency column = Frequency, unit lp/mm
+column "T 0" = mtf, field 0, tangential
+column "S 0" = mtf, field 0, sagittal
+column "T 0.7" = mtf, field 0.7, tangential
+column "S 0.7" = mtf, field 0.7, sagittal
+column "Dist" = distortion, field 1.0, unit %, once
+not used = Remark

@@ -1,0 +1,9 @@
+[package]
+name = "quarter-versions"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+publish.workspace = true
+description = "Versions of a project folder for people who do not use Git: save one with a line of words, see what changed, put a file back. No other crates."
+
+[dependencies]
