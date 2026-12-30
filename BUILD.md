@@ -16,7 +16,7 @@ Do not add `--locked`: the lock file was trimmed from a larger workspace, and Ca
 
 The programs are in `target/release`: `wavefront-app` and the command line `wave`. Keep them together in one folder.
 
-**How far this list is checked:** nobody has yet built this tree on a clean computer. The package names below are not proven. Say what was missing if a build fails.
+**How far this list is checked:** it was built on one Ubuntu computer under Windows that already had the tools, not on a clean one. The package names below are not proven. Say what was missing if a build fails.
 
 ## Linux (Ubuntu or Debian)
 
