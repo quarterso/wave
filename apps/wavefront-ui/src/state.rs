@@ -16,6 +16,7 @@ use quarter_shell::theme::Theme;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
     Home,
+    Lens,
     Check,
     Calc,
     Jobs,
@@ -480,6 +481,12 @@ pub const CALC: [(&str, &str, &str); 6] = [
 
 /// Commands, their words and their keys.
 pub const COMMANDS: &[(&str, &str, &str)] = &[
+    ("lens.new", "New lens", "ctrl-n"),
+    ("lens.open", "Open lens file…", "ctrl-l"),
+    ("lens.save", "Save lens", "ctrl-s"),
+    ("lens.save-as", "Save lens as…", "ctrl-shift-s"),
+    ("lens.undo", "Undo in the lens", "ctrl-z"),
+    ("lens.redo", "Redo in the lens", "ctrl-y"),
     ("file.spec", "Open spec…", "ctrl-o"),
     ("file.measured", "Open measured file…", "ctrl-shift-o"),
     ("file.layout", "Open layout…", ""),
@@ -489,6 +496,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("file.report", "Save report…", "ctrl-e"),
     ("file.excel", "Export to Excel…", ""),
     ("file.copy-result", "Copy the result as text", "ctrl-shift-c"),
+    ("view.lens", "Lens", "ctrl-d"),
     ("view.check", "Check", "ctrl-1"),
     ("view.calc", "Calc", "ctrl-2"),
     ("view.jobs", "Jobs", "ctrl-j"),
@@ -499,6 +507,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
 /// Whether a menu has Save report…, Export to Excel… and Open sign-off… here: only with something that a report can be made of.
 pub fn report_offered(id: &str, page: Page, has_check: bool, has_line: bool) -> bool {
     match id {
+        "lens.save" | "lens.save-as" | "lens.undo" | "lens.redo" => page == Page::Lens,
         "file.again" | "file.layout-start" => page == Page::Check,
         "file.sign" => page == Page::Check && has_check,
         "file.report" | "file.excel" | "file.copy-result" => (page == Page::Check && has_check) || (page == Page::Calc && has_line),
@@ -519,6 +528,8 @@ pub struct Wavefront {
     pub menu: Entity<quarter_kit::menu::MenuBar>,
     pub theme: Theme,
     pub page: Page,
+    /// The lens of the Lens page. None until one is made or opened.
+    pub bench: Option<crate::design::Bench>,
     /// How wide the window is.
     pub wide: f32,
     /// The box of the calc line, and what the line says now.
@@ -579,7 +590,7 @@ impl Wavefront {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         quarter_kit::keep_focus(&focus, window, cx);
-        let mut s = Wavefront { focus, menu, theme, page: Page::Home, wide: 1200., calc, calc_shown: None, spec: None, meas: None, layout: None, sign: None, checked: None, away: false, shut: None, recent, notice: None, jobs, behind, _seen: seen,
+        let mut s = Wavefront { focus, menu, theme, page: Page::Home, bench: None, wide: 1200., calc, calc_shown: None, spec: None, meas: None, layout: None, sign: None, checked: None, away: false, shut: None, recent, notice: None, jobs, behind, _seen: seen,
             // A test keeps nothing unless it says where.
             drafts: if cfg!(test) { Default::default() } else { quarter_kit::drafts::Keeper::new("Wavefront") } };
         quarter_kit::drafts::follow(cx, |s| &mut s.drafts, Wavefront::unsaved_work);
@@ -631,7 +642,11 @@ impl Wavefront {
     pub fn unsaved_work(&self, cx: &gpui::App) -> Vec<Work> {
         let line = self.calc.read(cx).text();
         // An example that was only pressed is not a line of theirs: it is not brought back at the next start.
-        (!line.trim().is_empty() && !CALC.iter().any(|x| x.2 == line.trim())).then(|| Work { file: unfiled("calc"), text: line.to_string(), was: String::new() }).into_iter().collect()
+        let mut all: Vec<Work> = (!line.trim().is_empty() && !CALC.iter().any(|x| x.2 == line.trim())).then(|| Work { file: unfiled("calc"), text: line.to_string(), was: String::new() }).into_iter().collect();
+        if let Some(Ok(text)) = self.bench.as_ref().filter(|b| b.unsaved()).map(|b| b.history.now().to_zmx()) {
+            all.push(Work { file: unfiled("lens"), text, was: String::new() });
+        }
+        all
     }
 
     /// The calc line of last time.
@@ -643,13 +658,24 @@ impl Wavefront {
                 self.say("The calc line you typed last time is back.", true, cx);
             }
         }
+        if self.bench.is_some() {
+            self.page = Page::Lens;
+            if self.notice.is_none() {
+                self.say("The lens you had not saved is back.", true, cx);
+            }
+        }
     }
 
     /// Puts the calc line of last time back in its box without leaving the page: a window that was asked to open files
     /// keeps it too, or the next line typed there would take its place. Whether there was one.
     pub fn bring_back(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(found) = self.drafts.find(&unfiled("calc"), "") else { return false };
         let page = self.page;
+        // The lens that was not saved comes back too, without a change of page.
+        if let Some(lens) = self.drafts.find(&unfiled("lens"), "").and_then(|d| wavefront::editor::Lens::from_zmx("lens.zmx", &d.text).ok()) {
+            self.bring_back_lens(lens, cx);
+            self.page = page;
+        }
+        let Some(found) = self.drafts.find(&unfiled("calc"), "") else { return false };
         self.calc_set(&found.text, cx);
         self.page = page;
         true
@@ -661,6 +687,7 @@ impl Wavefront {
             self.theme = t.clone();
             self.jobs.update(cx, |j, cx| j.look(t.clone(), cx));
             self.calc.update(cx, |i, _| i.theme = t);
+            self.theme_boxes(cx);
             cx.notify();
         }
     }
@@ -721,7 +748,7 @@ impl Wavefront {
 
     // ---------- check
 
-    fn ask(&mut self, cx: &mut Context<Self>, done: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static) {
+    pub fn ask(&mut self, cx: &mut Context<Self>, done: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static) {
         let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Open".into()) });
         cx.spawn(async move |this, cx| match rx.await {
             Ok(Ok(Some(p))) => {
@@ -837,6 +864,10 @@ impl Wavefront {
     /// A file that was dropped or picked from the recent ones: what is in it says which one it is. Said, so that a wrong
     /// guess is seen, and with the file that it took the place of.
     pub fn open_any(&mut self, path: &Path, cx: &mut Context<Self>) {
+        // A lens goes to the Lens page. A .zmx file is one by its name; a table by its heading.
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zmx")) || read_source(path).is_ok_and(|s| wavefront::editor::is_lens(path, &s.text)) {
+            return self.open_lens(path, cx);
+        }
         let kind = match read_source(path) {
             Ok(src) => holds(&src.text),
             Err(e) => return self.say(format!("{} could not be opened. {e}", name_of(path)), false, cx),
@@ -1262,6 +1293,7 @@ impl Wavefront {
                 }
             }
             Page::Jobs => return self.say("Use Save result… beside the answer of the job.", false, cx),
+            Page::Lens => return self.say("Save lens writes the lens as a .zmx file.", false, cx),
             Page::Home => return self.say("Open a check or type a calc line first. A report is saved from those pages.", false, cx),
         };
         let made_of: Vec<(PathBuf, String)> = if on_files { self.open_files().filter_map(|s| Some((s.path.clone()?, s.sha256.clone()?))).collect() } else { vec![] };
@@ -1326,6 +1358,13 @@ impl Wavefront {
             "file.sign" => self.ask_sign(cx),
             "file.copy-result" => self.save_report(As::Text, cx),
             "file.report" | "file.excel" => self.save_report(if id == "file.report" { As::Page } else { As::Excel }, cx),
+            "lens.new" => self.new_lens(cx),
+            "lens.open" => self.ask_lens_file(cx),
+            "lens.save" if self.page == Page::Lens => self.save_design(false, cx),
+            "lens.save-as" if self.page == Page::Lens => self.save_design(true, cx),
+            "lens.undo" if self.page == Page::Lens => self.undo_lens(false, cx),
+            "lens.redo" if self.page == Page::Lens => self.undo_lens(true, cx),
+            "view.lens" => self.go_to(Page::Lens, window, cx),
             "view.check" => self.go_to(Page::Check, window, cx),
             "view.calc" => self.go_to(Page::Calc, window, cx),
             "view.jobs" => self.go_to(Page::Jobs, window, cx),
@@ -1352,7 +1391,7 @@ impl Wavefront {
                         .child(pair("Made by", "Quarter".into()))
                         .children(quarter_kit::settings::company(t))
                         .child(pair("Version", env!("CARGO_PKG_VERSION").to_string()))
-                        .child(pair("Files", "A spec and a measured file as CSV, or a table as text with its layout. Excel files are not read".into()))
+                        .child(pair("Files", "A lens as .zmx or a LENS.csv table. A spec and a measured file as CSV, or a table as text with its layout. Excel files are not read".into()))
                         .child(pair("Judged by", "The same program as the command line: wave check, wave calc and the jobs beside them".into()))
                         .child(pair("Drawn with", quarter_kit::settings::drawn_with()))
                         .into_any_element()

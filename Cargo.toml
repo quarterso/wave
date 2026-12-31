@@ -37,6 +37,8 @@ opt-level = 2
 
 [profile.release]
 strip = true
-lto = "thin"
+# Over all crates at once: Voltage and Statics on Linux are 7 to 9 % smaller than with "thin". Panics still unwind, because
+# the apps recover from one in a file reader or a solid.
+lto = "fat"
 # One unit per crate: the compiler sees a whole crate at once, so the programs are smaller and no slower. Builds take longer.
 codegen-units = 1

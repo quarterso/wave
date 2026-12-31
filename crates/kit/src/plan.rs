@@ -1,12 +1,15 @@
 //! A flat drawing in a window: a circuit board, a schematic. A drag moves it, the wheel goes closer to where the
 //! pointer is, a double press shows all of it, and a press says what lies there and lights all of its net. The
 //! picture itself is worked out by `quarter-plan`.
+//!
+//! A page that changes the drawing gives it [`Hands`]: then it also says where the left button goes down, moves and goes up, and
+//! the page paints what is about to happen over the picture ([`PlanView::over`]).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{Bounds, Context, EventEmitter, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels, Point, RenderImage, Role, ScrollDelta, ScrollEvent, Window, canvas, div, point, prelude::*, px, size};
-use quarter_plan::{Look, P, Plan, draw};
+use gpui::{Bounds, Context, EventEmitter, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathBuilder, PinchEvent, Pixels, Point, RenderImage, Role, ScrollDelta, ScrollEvent, Window, canvas, div, point, prelude::*, px, size};
+use quarter_plan::{Look, P, Plan, Shape, draw};
 use quarter_shell::theme::{Mode, Theme};
 
 use crate::look::{c, icon_button};
@@ -18,6 +21,22 @@ const FONT: &[u8] = include_bytes!("../assets/fonts/Geist-Regular.ttf");
 pub enum PlanEvent {
     /// Something else, or nothing, is picked now.
     Picked,
+    /// The left button went down here. `near` is how far a press may miss, in millimetres.
+    Down { at: P, near: f32, twice: bool, shift: bool },
+    Moved { at: P, near: f32 },
+    Up { at: P },
+}
+
+/// What the left button is for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Hands {
+    /// To look: a drag moves the drawing, and a press picks. Only [`PlanEvent::Picked`] is said.
+    #[default]
+    Look,
+    /// The same, and each press is said first. The page may take the drag that begins with it ([`PlanView::mine`]).
+    Pick,
+    /// Every press is for the tool of the page. The right button and the wheel still move the drawing.
+    Tool,
 }
 
 pub struct PlanView {
@@ -41,6 +60,11 @@ pub struct PlanView {
     fresh: bool,
     /// Where the pointer is, in millimetres.
     pub pointer: Option<P>,
+    pub hands: Hands,
+    /// The page has taken the drag that is under way.
+    pub mine: bool,
+    /// Painted over the picture, in millimetres. Words are left out.
+    pub over: Vec<(Shape, Hsla)>,
 }
 
 impl EventEmitter<PlanEvent> for PlanView {}
@@ -52,12 +76,39 @@ fn rgb(hex: &str) -> [u8; 3] {
 
 impl PlanView {
     pub fn new(theme: Theme, plan: Arc<Plan>) -> PlanView {
-        PlanView { theme, plan, picked: None, lit: (0, 0), flipped: false, at: (0., 0.), scale: 1., made: None, image: None, stale: true, place: Bounds::default(), grab: None, moved: Instant::now() - STILL, waiting: false, fresh: true, pointer: None }
+        PlanView { theme, plan, picked: None, lit: (0, 0), flipped: false, at: (0., 0.), scale: 1., made: None, image: None, stale: true, place: Bounds::default(), grab: None, moved: Instant::now() - STILL, waiting: false, fresh: true, pointer: None, hands: Hands::Look, mine: false, over: vec![] }
     }
 
     pub fn show(&mut self, plan: Arc<Plan>, cx: &mut Context<Self>) {
         (self.plan, self.picked, self.lit, self.fresh) = (plan, None, (0, 0), true);
         self.again(cx);
+    }
+
+    /// The same drawing after a change of it: what is in sight, the layers that are shown and the net that is lit stay.
+    pub fn change(&mut self, mut plan: Plan, cx: &mut Context<Self>) {
+        for l in &mut plan.layers {
+            if let Some(was) = self.plan.layers.iter().find(|w| w.name == l.name) {
+                l.on = was.on;
+            }
+        }
+        let net = self.plan.nets.get(self.lit.0 as usize).filter(|_| self.lit.0 != 0).and_then(|n| plan.nets.iter().position(|m| m == n)).unwrap_or(0);
+        self.lit.0 = net as u32;
+        if self.lit.1 as usize > plan.parts.len() {
+            self.lit.1 = 0;
+        }
+        (self.plan, self.picked) = (Arc::new(plan), None);
+        self.again(cx);
+    }
+
+    /// Closer or further away, about the middle.
+    pub fn zoom(&mut self, by: f32, cx: &mut Context<Self>) {
+        self.closer(by, self.place.center(), cx);
+    }
+
+    /// Brings a place into the middle.
+    pub fn go(&mut self, at: P, cx: &mut Context<Self>) {
+        self.at = at;
+        self.touched(cx);
     }
 
     /// Paints it again, after a layer or the look of the window changed.
@@ -97,6 +148,12 @@ impl PlanView {
     fn to_plan(&self, p: Point<Pixels>) -> P {
         let (x, y) = (f32::from(p.x - self.place.left()) - f32::from(self.place.size.width) / 2., f32::from(p.y - self.place.top()) - f32::from(self.place.size.height) / 2.);
         (self.at.0 + if self.flipped { -x } else { x } / self.scale, self.at.1 + y / self.scale)
+    }
+
+    /// Where a place of the drawing is in the window.
+    pub fn on_screen(&self, p: P) -> Point<Pixels> {
+        let side = if self.flipped { -1. } else { 1. };
+        self.place.center() + point(px((p.0 - self.at.0) * self.scale * side), px((p.1 - self.at.1) * self.scale))
     }
 
     fn touched(&mut self, cx: &mut Context<Self>) {
@@ -193,7 +250,30 @@ impl PlanView {
             let place = Bounds::centered_at(mid, size(b.size.width * grown, b.size.height * grown));
             w.with_content_mask(Some(gpui::ContentMask { bounds: b }), |w| w.paint_image(place, place, Default::default(), i.clone(), 0, false).ok());
         }
+        w.with_content_mask(Some(gpui::ContentMask { bounds: b }), |w| self.paint_over(w));
         let _ = cx;
+    }
+
+    fn paint_over(&self, w: &mut Window) {
+        for (shape, ink) in &self.over {
+            let path = match shape {
+                Shape::Line { points, wide } if points.len() > 1 => {
+                    let mut l = PathBuilder::stroke(px((wide * self.scale).max(1.)));
+                    l.move_to(self.on_screen(points[0]));
+                    points[1..].iter().for_each(|p| l.line_to(self.on_screen(*p)));
+                    l.build()
+                }
+                Shape::Area(loops) => {
+                    let mut f = PathBuilder::fill();
+                    loops.iter().filter(|l| l.len() > 2).for_each(|l| f.add_polygon(&l.iter().map(|p| self.on_screen(*p)).collect::<Vec<_>>(), true));
+                    f.build()
+                }
+                _ => continue,
+            };
+            if let Ok(path) = path {
+                w.paint_path(path, *ink);
+            }
+        }
     }
 }
 
@@ -212,6 +292,13 @@ impl Render for PlanView {
         div().id("plan").role(Role::Image).aria_label("The drawing").relative().size_full().overflow_hidden().bg(c(t.surface_sunken))
             .child(paint)
             .on_mouse_down(MouseButton::Left, cx.listener(|s, e: &MouseDownEvent, _, cx| {
+                if s.hands != Hands::Look {
+                    cx.emit(PlanEvent::Down { at: s.to_plan(e.position), near: 5. / s.scale, twice: e.click_count == 2, shift: e.modifiers.shift });
+                }
+                if s.hands == Hands::Tool {
+                    s.grab = None;
+                    return cx.notify();
+                }
                 if e.click_count == 2 {
                     return s.fit(cx);
                 }
@@ -219,14 +306,26 @@ impl Render for PlanView {
             }))
             .on_mouse_down(MouseButton::Right, cx.listener(|s, e: &MouseDownEvent, _, _| s.grab = Some((e.position, s.at, false))))
             .on_mouse_move(cx.listener(|s, e: &MouseMoveEvent, _, cx| {
+                let here = s.to_plan(e.position);
                 if e.pressed_button.is_none() {
                     s.grab = None;
+                    // The button went up outside of the window.
+                    if std::mem::take(&mut s.mine) {
+                        cx.emit(PlanEvent::Up { at: here });
+                    }
                 }
-                s.pointer = Some(s.to_plan(e.position));
+                s.pointer = Some(here);
+                if s.hands == Hands::Tool && s.grab.is_none() {
+                    cx.emit(PlanEvent::Moved { at: here, near: 5. / s.scale });
+                }
                 if let Some((from, at, gone)) = s.grab {
                     let d = e.position - from;
                     if !gone && d.x.abs() + d.y.abs() < px(4.) {
                         return;
+                    }
+                    if s.mine {
+                        s.grab = Some((from, at, true));
+                        return cx.emit(PlanEvent::Moved { at: here, near: 5. / s.scale });
                     }
                     let side = if s.flipped { -1. } else { 1. };
                     s.at = (at.0 - f32::from(d.x) / s.scale * side, at.1 - f32::from(d.y) / s.scale);
@@ -235,7 +334,11 @@ impl Render for PlanView {
                 }
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|s, e: &MouseUpEvent, _, cx| {
-                if let Some((.., false)) = s.grab.take() {
+                let still = matches!(s.grab.take(), Some((.., false)));
+                if std::mem::take(&mut s.mine) {
+                    cx.emit(PlanEvent::Up { at: s.to_plan(e.position) });
+                }
+                if still {
                     s.press(e.position, cx);
                 }
                 cx.notify();

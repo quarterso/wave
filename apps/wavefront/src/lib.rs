@@ -54,6 +54,7 @@ mod zaber;
 mod zdesign;
 mod tilt;
 mod zmx;
+pub use zmx::editor;
 mod zwave;
 mod prescription;
 mod swap;

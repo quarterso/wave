@@ -19,6 +19,7 @@ use super::zdesign;
 use super::zwave::{self, Front, Sphere};
 use super::{fmt, number_and_unit, unit, Dim, Outcome};
 
+pub mod editor;
 mod tilted;
 
 pub const HELP: &str = "\

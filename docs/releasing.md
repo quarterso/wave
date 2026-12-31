@@ -41,7 +41,7 @@ To try the build without a release, start **release** by hand under Actions, on 
 | `NAME-VERSION-windows-x64.exe` | Installer, for one person, no administrator |
 | `NAME-VERSION-windows-x64.zip` | The same programs as a plain folder |
 | `NAME-VERSION-macos-arm64.dmg`, `NAME-VERSION-macos-x64.dmg` | The app for Apple Silicon and for Intel |
-| `NAME-VERSION-linux-x64.tar.gz` | A folder with the programs, a `.desktop` file and the icon |
+| `NAME-VERSION-linux-x64.tar.xz` | A folder with the programs, a `.desktop` file and the icon |
 | `SHA256SUMS` | The sum of each file |
 
 `packaging/app.json` says what the app is made of, and `packaging/package.py` does the work. It runs on your own computer too: `build`, `stage`, `wrap`.

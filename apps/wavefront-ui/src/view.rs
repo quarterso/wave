@@ -1,14 +1,16 @@
-//! How Wave's window looks: the start page, the Check page and the Calc page. Every result line is the command line's.
+//! How Wave's window looks: the start page, the Check page and the Calc page. The Lens page is in `design`.
 
 use gpui::{AnyElement, Context, Div, FontWeight, Render, Role, SharedString, Stateful, Window, div, prelude::*, px};
 use quarter_kit::FollowsFocus;
 use quarter_kit::report::As;
 use quarter_kit::{Kind, button, c, icon, message, scale, small_title, status};
 
+use wavefront::editor::Lens;
+
 use crate::state::{CALC, COMMANDS, LAYOUT_SHAPE, MEASURED_SHAPE, Page, Row, SAMPLES, SPEC_SHAPE, Shown, Wavefront, Word, code_words, name_of, report_offered};
 
 /// The pages after the start, on the rail: which, its id, its sign, its name.
-pub const PAGES: [(Page, &str, &str, &str); 3] = [(Page::Check, "tab-check", "file-text", "Check"), (Page::Calc, "tab-calc", "equal", "Calc"), (Page::Jobs, "tab-jobs", "layers", "Jobs")];
+pub const PAGES: [(Page, &str, &str, &str); 4] = [(Page::Lens, "tab-lens", "circle-dot", "Lens"), (Page::Check, "tab-check", "file-text", "Check"), (Page::Calc, "tab-calc", "equal", "Calc"), (Page::Jobs, "tab-jobs", "layers", "Jobs")];
 
 impl Wavefront {
     fn bar(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -44,7 +46,7 @@ impl Wavefront {
         let shown = match self.page {
             Page::Check => self.checked.as_ref().map(|k| &k.shown),
             Page::Calc => self.calc_shown.as_ref(),
-            Page::Home | Page::Jobs => None,
+            Page::Home | Page::Jobs | Page::Lens => None,
         };
         let code = shown.map(|s| div().id("exit-code").flex_none().child(format!("Result: {} (exit code {} on the command line)", code_words(s), s.code)).into_any_element());
         status::status_bar(t, [div().flex_none().child(page).into_any_element()], code)
@@ -62,15 +64,15 @@ impl Wavefront {
         let across = ((room - (cols - 1.) * scale::S4) / cols).floor().min(420.);
         let grid = |cards: Vec<Stateful<Div>>| div().flex().flex_wrap().gap(px(scale::S4)).children(cards.into_iter().map(|c| c.flex_none().min_w(px(0.)).max_w(px(across)).w(px(across))));
         let opener = cx.entity().downgrade();
-        let recent = recent_by_day(t, &self.recent, |f| ("file-text", if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")) { "CSV file".to_string() } else { "Text file".to_string() }), move |f, _, cx| _ = opener.update(cx, |s, cx| s.open_any(&f, cx)));
+        let recent = recent_by_day(t, &self.recent, |f| ("file-text", if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("zmx")) { "Lens file".to_string() } else if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")) { "CSV file".to_string() } else { "Text file".to_string() }), move |f, _, cx| _ = opener.update(cx, |s, cx| s.open_any(&f, cx)));
         // Who has no file yet begins with the example, and who was here before with a file of their own.
         let (first, own) = if self.recent.is_empty() { (Kind::Primary, Kind::Quiet) } else { (Kind::Quiet, Kind::Primary) };
-        let start = quarter_kit::pieces::welcome_with(t, "Check a measured file against its spec, or trace and draw a lens. Each requirement ends as PASS, FAIL or Not checked. The examples are made-up numbers.", [
-            button(t, "start-example", "Try an example", Some("layout-grid"), first, cx.listener(|s, _, _, cx| s.sample("vr-lens", cx))).debug_selector(|| "start-example".into()).into_any_element(),
-            button(t, "start-check", "Open a spec…", Some("folder-open"), own, cx.listener(|s, _, _, cx| s.ask_spec(cx))).into_any_element(),
-            button(t, "start-zmx", "Open an example .zmx lens", Some("layers"), Kind::Quiet, cx.listener(|s, _, w, cx| s.zmx_example(w, cx))).debug_selector(|| "start-zmx".into()).into_any_element(),
-            button(t, "start-lens", "Trace an example lens", Some("layers"), Kind::Quiet, cx.listener(|s, _, w, cx| s.trace_example(w, cx))).debug_selector(|| "start-lens".into()).into_any_element(),
-            button(t, "start-own-lens", "Type your own lens…", Some("file-text"), Kind::Quiet, cx.listener(|s, _, _, cx| s.ask_lens(cx))).debug_selector(|| "start-own-lens".into()).into_any_element(),
+        let start = quarter_kit::pieces::welcome_with(t, "Design a lens: type its surfaces and watch the rays, focal length and spot size. Checking measured numbers against a spec is one of the tools.", [
+            button(t, "start-new", "New lens", Some("plus"), first, cx.listener(|s, _, _, cx| s.new_lens(cx))).debug_selector(|| "start-new".into()).into_any_element(),
+            button(t, "start-open", "Open lens file…", Some("folder-open"), own, cx.listener(|s, _, _, cx| s.ask_lens_file(cx))).debug_selector(|| "start-open".into()).into_any_element(),
+            button(t, "start-doublet", "Example: doublet", Some("circle-dot"), Kind::Quiet, cx.listener(|s, _, _, cx| s.show_lens(Lens::doublet(), cx))).debug_selector(|| "start-doublet".into()).into_any_element(),
+            button(t, "start-check", "Check against a spec…", Some("file-text"), Kind::Quiet, cx.listener(|s, _, _, cx| s.ask_spec(cx))).into_any_element(),
+            button(t, "start-example", "Example spec check", Some("layout-grid"), Kind::Quiet, cx.listener(|s, _, _, cx| s.sample("vr-lens", cx))).debug_selector(|| "start-example".into()).into_any_element(),
             button(t, "start-calc", "Type a calc line", Some("equal"), Kind::Quiet, cx.listener(|s, _, w, cx| s.go_to(Page::Calc, w, cx))).into_any_element(),
         ], recent);
         let checks: Vec<Stateful<Div>> = SAMPLES.iter().map(|(id, title, about, ..)| {
@@ -81,8 +83,19 @@ impl Wavefront {
             let line = *line;
             self.tile(format!("calc {i}").into(), title.to_string(), about.to_string(), "equal").on_click(cx.listener(move |s, _, w, cx| s.calc_try(line, w, cx)))
         }).collect();
+        let lenses = vec![
+            self.tile("lens new".into(), "Single lens".to_string(), "One N-BK7 lens of 100 mm at f/5. The first lens to change.".to_string(), "circle-dot").on_click(cx.listener(|s, _, _, cx| s.show_lens(Lens::new_design(), cx))),
+            self.tile("lens doublet".into(), "Cemented doublet".to_string(), "Two glasses that bring the colours closer together, 100 mm.".to_string(), "circle-dot").on_click(cx.listener(|s, _, _, cx| s.show_lens(Lens::doublet(), cx))),
+        ];
+        let reports = div().flex().flex_wrap().gap_2()
+            .child(button(t, "start-zmx", "Report of an example .zmx lens", Some("layers"), Kind::Quiet, cx.listener(|s, _, w, cx| s.zmx_example(w, cx))).debug_selector(|| "start-zmx".into()))
+            .child(button(t, "start-lens", "Trace an example lens table", Some("layers"), Kind::Quiet, cx.listener(|s, _, w, cx| s.trace_example(w, cx))).debug_selector(|| "start-lens".into()))
+            .child(button(t, "start-own-lens", "Save example lens tables…", Some("file-text"), Kind::Quiet, cx.listener(|s, _, _, cx| s.ask_lens(cx))).debug_selector(|| "start-own-lens".into()));
         let examples = examples_page(t, "Open one and change it. Nothing leaves this computer.", div().flex().flex_col().gap(px(scale::S4))
-            .child(small_title(t, "Check a measured file against a spec"))
+            .child(small_title(t, "Design a lens"))
+            .child(grid(lenses))
+            .child(reports)
+            .child(div().pt(px(scale::S4)).child(small_title(t, "Check a measured file against a spec")))
             .child(grid(checks))
             .child(div().pt(px(scale::S4)).child(small_title(t, "Calculate from a line")))
             .child(grid(calcs)));
@@ -107,7 +120,7 @@ impl Wavefront {
     }
 
     /// The reason that there is no result, in the colour of a warning, where the numbers would be, and what to do about it.
-    fn refusal(&self, head: &str, why: &str, next: Option<&'static str>) -> Stateful<Div> {
+    pub fn refusal(&self, head: &str, why: &str, next: Option<&'static str>) -> Stateful<Div> {
         let t = &self.theme;
         div().id("refused").role(Role::Alert).aria_label(SharedString::from(why.to_string())).flex().items_start().gap_2().p_3().rounded(px(16.)).bg(c(t.changed_bg))
             .child(icon("alert", 16., c(t.changed_edge)))
@@ -249,6 +262,7 @@ impl Render for Wavefront {
             })))
         });
         let body = match self.page {
+            Page::Lens => self.lens_page(cx).into_any_element(),
             Page::Check => self.check_page(cx).into_any_element(),
             Page::Calc => self.calc_page(cx).into_any_element(),
             Page::Jobs => {
@@ -290,6 +304,7 @@ mod window_tests {
     use std::path::{Path, PathBuf};
 
     use gpui::Entity;
+    use wavefront::editor::Column;
 
     use super::*;
 
@@ -1102,13 +1117,79 @@ mod window_tests {
         }
     }
 
+    /// From the start page to a lens of one's own: New lens, a radius typed, undo, save, and the saved file opened by a
+    /// new window as from the command line. Driven: the presses, the change of a box as a screen reader makes it, and the
+    /// answer to the save dialog.
+    #[gpui::test]
+    fn a_new_lens_is_edited_undone_saved_and_opened_again(cx: &mut gpui::TestAppContext) {
+        let (w, cx) = window(cx);
+        let press = |what: &'static str, cx: &mut gpui::VisualTestContext| {
+            cx.run_until_parked();
+            let at = cx.debug_bounds(what).unwrap_or_else(|| panic!("{what} is on the page"));
+            cx.simulate_click(at.center(), gpui::Modifiers::none());
+            cx.run_until_parked();
+        };
+        let focal = |cx: &mut gpui::VisualTestContext| w.read_with(cx, |w, _| w.bench.as_ref().and_then(|b| b.answer.as_ref().ok()).and_then(|a| a.focal));
+        press("start-new", cx);
+        assert_eq!(w.read_with(cx, |w, _| w.page), Page::Lens);
+        let before = focal(cx).expect("a focal length");
+        assert!((before - 100.).abs() < 1., "{before}");
+        assert!(cx.debug_bounds("lens-drawing").is_some());
+        w.update_in(cx, |w, _, cx| w.change_lens(|l| l.set_cell(0, Column::Radius, "80"), cx));
+        assert!(focal(cx).is_some_and(|f| f > before + 10.));
+        press("lens-undo", cx);
+        assert_eq!(focal(cx), Some(before));
+        press("add 0", cx);
+        assert_eq!(w.read_with(cx, |w, _| w.bench.as_ref().map(|b| b.history.now().surfaces.len())), Some(3));
+        press("remove 1", cx);
+        let dir = std::env::temp_dir().join(format!("wavefront-ui-design-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        press("lens-save", cx);
+        assert!(cx.did_prompt_for_new_path(), "a new lens asks where to go");
+        let to = dir.join("mine");
+        cx.simulate_new_path_selection(move |_| Some(to));
+        cx.run_until_parked();
+        let file = dir.join("mine.zmx");
+        assert!(file.is_file());
+        assert_eq!(w.read_with(cx, |w, _| w.bench.as_ref().map(|b| b.unsaved())), Some(false));
+        let (other, cx) = cx.add_window_view(|window, cx| Wavefront::new(vec![file.clone()], window, cx));
+        let (page, again) = other.read_with(cx, |w, _| (w.page, w.bench.as_ref().and_then(|b| b.answer.as_ref().ok()).and_then(|a| a.focal)));
+        assert_eq!(page, Page::Lens);
+        assert!(again.is_some_and(|f| (f - before).abs() < 1e-3), "{again:?} against {before}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Typing in a box of the table works the lens out again at once, and a half typed number takes the numbers away.
+    #[gpui::test]
+    fn a_cell_that_is_typed_in_updates_the_lens(cx: &mut gpui::TestAppContext) {
+        let (w, cx) = window(cx);
+        w.update_in(cx, |w, _, cx| w.new_lens(cx));
+        cx.run_until_parked();
+        let read = |cx: &mut gpui::VisualTestContext| w.read_with(cx, |w, _| {
+            let b = w.bench.as_ref().expect("a lens");
+            (b.history.now().surfaces[0].radius.clone(), b.answer.as_ref().ok().and_then(|a| a.focal), b.history.can_undo())
+        });
+        let box_of_radius = w.read_with(cx, |w, _| w.bench.as_ref().expect("a lens").box_at(0, Column::Radius));
+        box_of_radius.update(cx, |i, cx| i.set_by_automation("-", cx));
+        cx.run_until_parked();
+        assert_eq!(read(cx), ("-".to_string(), None, true));
+        box_of_radius.update(cx, |i, cx| i.set_by_automation("70", cx));
+        cx.run_until_parked();
+        assert!(read(cx).1.is_some_and(|f| f > 105.));
+        w.update_in(cx, |w, win, cx| w.command("lens.undo", win, cx));
+        cx.run_until_parked();
+        assert_eq!(read(cx).0, "60", "the letters of one cell are one step");
+        assert_eq!(box_of_radius.read_with(cx, |i, _| i.text().to_string()), "60");
+    }
+
     /// One layout from the kit, no sizes of our own: the rail is the kit's with a sign for each page, the build is in the
     /// status bar, the files of the mark are the approved ones, and every text is a size of the one scale.
     #[test]
     fn the_window_is_one_layout_from_the_kit() {
         let view = include_str!("view.rs").split("#[cfg(test)]").next().unwrap();
         assert!(view.contains("pieces::app_rail(") && view.contains("pieces::welcome_with(") && view.contains("status::status_bar("));
-        for (name, src) in [("view.rs", include_str!("view.rs")), ("state.rs", include_str!("state.rs")), ("main.rs", include_str!("main.rs")), ("jobs.rs", include_str!("jobs.rs"))] {
+        for (name, src) in [("view.rs", include_str!("view.rs")), ("state.rs", include_str!("state.rs")), ("main.rs", include_str!("main.rs")), ("jobs.rs", include_str!("jobs.rs")), ("design.rs", include_str!("design.rs"))] {
             let src = src.split("#[cfg(test)]").next().unwrap();
             assert_eq!(quarter_kit::scale::off_scale(src), Vec::<String>::new(), "{name}");
         }

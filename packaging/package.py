@@ -122,7 +122,7 @@ def notes(path):
     news = found.group(1).strip() if found else ""
     files = [("Windows 10 or 11, 64 bit", f"`{NAME}-{v}-windows-x64.exe` installs for you only. The `.zip` is the same as a plain folder"),
              (f"macOS {MACOS.split('.')[0]} or newer", f"`{NAME}-{v}-macos-arm64.dmg` for Apple Silicon, `{NAME}-{v}-macos-x64.dmg` for Intel"),
-             ("Linux with a desktop, 64 bit", f"`{NAME}-{v}-linux-x64.tar.gz`")]
+             ("Linux with a desktop, 64 bit", f"`{NAME}-{v}-linux-x64.tar.xz`")]
     text = (f"{news or 'What is new: not written yet.'}\n\n## Downloads\n\n| System | File |\n|---|---|\n"
             + "".join(f"| {a} | {b} |\n" for a, b in files)
             + "\n**These builds are not signed**, so Windows and macOS warn you. The README says under Install what you will see and how to open the app."
@@ -281,7 +281,7 @@ def named(base, ending):
 
 
 def wrap_linux(base):
-    with tarfile.open(named(base, ".tar.gz"), "w:gz") as t:
+    with tarfile.open(named(base, ".tar.xz"), "w:xz") as t:
         def plain(info):
             info.uid = info.gid = 0
             info.uname = info.gname = "root"
@@ -313,7 +313,7 @@ def wrap_macos(base):
     (disk / "Applications").symlink_to("/Applications")
     for again in (True, True, False):
         try:
-            run("hdiutil", "create", "-volname", NAME, "-srcfolder", disk, "-fs", "HFS+", "-format", "UDZO", "-ov", named(base, ".dmg"))
+            run("hdiutil", "create", "-volname", NAME, "-srcfolder", disk, "-fs", "HFS+", "-format", "ULMO", "-ov", named(base, ".dmg"))
             return
         except subprocess.CalledProcessError:
             # Now and then the system still holds the disk of the try before.

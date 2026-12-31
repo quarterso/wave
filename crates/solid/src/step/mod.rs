@@ -8,6 +8,7 @@ pub mod boxes;
 mod curve;
 mod face;
 mod file;
+mod join;
 pub mod mass;
 mod surface;
 mod tree;
@@ -20,6 +21,7 @@ use crate::{Model, Size, fast};
 use curve::Curve;
 use file::{File, P};
 pub use file::Frame;
+pub use join::join;
 pub use mass::{Assembly, Solid, Use, assembly};
 
 /// Turns no larger than this between two points of a curve, in radians: 4 degrees.

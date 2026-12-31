@@ -707,7 +707,7 @@ pub(super) fn airy(sys: &Sys, s: &Setup) -> Option<f64> {
 }
 
 /// The points (z, y) of one meridional ray that enters at height `py` of the entrance pupil, and whether it got through.
-fn path(sys: &Sys, s: &Setup, ns: &[f64], zp: f64, field: f64, py: f64, front: f64, image: Option<f64>) -> (Vec<(f64, f64)>, bool) {
+pub(super) fn path(sys: &Sys, s: &Setup, ns: &[f64], zp: f64, field: f64, py: f64, front: f64, image: Option<f64>) -> (Vec<(f64, f64)>, bool) {
     let (zs, _) = sys.places();
     let (mut p, mut d) = launch(s, field, zp, 0., py);
     if d[2].abs() < 1e-9 {

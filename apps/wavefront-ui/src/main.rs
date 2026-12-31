@@ -1,11 +1,12 @@
-//! Wave by Quarter: the window. Check a measured file against its spec, or type a calc line, and see PASS, FAIL or
-//! Not checked for each result, the same words as the command line.
+//! Wave by Quarter: the window. Design a lens, check a measured file against its spec, or type a calc line. A result says
+//! PASS, FAIL or Not checked, the same words as the command line.
 //!
-//! `wavefront-app [SPEC.csv MEASURED.csv [LAYOUT.txt]]` opens the files on the Check page. The engine and the command line live in
+//! `wavefront-app LENS.zmx` opens a lens on the Lens page. `wavefront-app SPEC.csv MEASURED.csv [LAYOUT.txt]` opens the files on the Check page. The engine and the command line live in
 //! `apps/wavefront`; this window calls them and adds no judgement of its own.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod behind;
+mod design;
 mod jobs;
 mod state;
 mod view;

@@ -46,8 +46,8 @@ pub struct Pressed {
 pub enum SolidEvent {
     /// Something, or nothing, is picked now.
     Picked,
-    /// Where the page does the picking: a triangle and an edge under the pointer, and the spot.
-    Pressed { face: Option<u32>, wire: Option<usize>, spot: V },
+    /// Where the page does the picking: a triangle and an edge under the pointer, and the spot. The triangle is one of `layer`.
+    Pressed { layer: usize, face: Option<u32>, wire: Option<usize>, spot: V },
     /// With [`SolidView::pen`] on, the left button is the page's: the line of sight through the pointer.
     Pen(Pen),
 }
@@ -356,7 +356,7 @@ impl SolidView {
         let spot = self.picture.as_ref().and_then(|p| p.at(f32::from(at.x - self.place.left()) * k, f32::from(at.y - self.place.top()) * k));
         if self.wires.is_some() {
             let wire = self.wire_at(at);
-            cx.emit(SolidEvent::Pressed { face: spot.map(|s| s.1), wire, spot: spot.map_or([0.; 3], |s| s.2) });
+            cx.emit(SolidEvent::Pressed { layer: spot.map_or(0, |s| s.0), face: spot.map(|s| s.1), wire, spot: spot.map_or([0.; 3], |s| s.2) });
             return;
         }
         let Some((layer, face, spot)) = spot else { return self.clear(cx) };
