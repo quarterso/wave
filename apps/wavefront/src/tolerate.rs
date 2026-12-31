@@ -391,6 +391,109 @@ fn size_words(t: &Tol, scale: f64) -> String {
     format!("{} {}", fmt(t.typed.0 * scale), t.typed.1).trim_end().to_string()
 }
 
+/// One width for each kind of error, on every surface or element that it fits: (the size, whether it is in percent). Lengths in mm,
+/// angles in radian.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Widths {
+    pub radius: Option<(f64, bool)>,
+    pub thickness: Option<f64>,
+    pub tilt: Option<f64>,
+    pub decenter: Option<f64>,
+    pub wedge: Option<f64>,
+    pub index: Option<f64>,
+}
+
+impl Widths {
+    pub fn any(&self) -> bool {
+        self.radius.is_some() || [self.thickness, self.tilt, self.decenter, self.wedge, self.index].iter().any(Option::is_some)
+    }
+}
+
+/// Where an error of the list goes and how large it is, with the number and unit to say it by.
+fn entry(kind: Kind, a: usize, b: usize, size: f64, name: String, typed: (f64, &str)) -> Tol {
+    Tol { kind, a, b, size, left: name, typed: (typed.0, typed.1.to_string()) }
+}
+
+/// The sensitivity, and with a limit and a yield the random lenses, of a lens that is in memory: what `wave tolerate` does,
+/// with a list made from one width for each kind.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn quick(sys: &Sys, s: &Setup, w: &Widths, lim: Option<f64>, want: Option<f64>, focus: bool, trials: usize, seed: u64) -> (Vec<Item>, Vec<String>) {
+    let nominal = match spots(sys, s, FINE) {
+        Ok(a) => a,
+        Err(e) => return (vec![Item::nc("tolerances", format!("the lens without errors has no spot: {e}"))], vec![]),
+    };
+    // The image plane of the lens without errors stays for all the others.
+    let mut sys = sys.clone();
+    let last = sys.surfs.len() - 1;
+    sys.surfs[last].t = nominal.z - sys.places().0[last];
+    let mut s = s.clone();
+    s.focus = Focus::Drawn;
+    let base = nominal.each.iter().map(|e| e.0).fold(0., f64::max);
+    let (mut tols, mut notes) = (vec![], vec![]);
+    for (i, surf) in sys.surfs.iter().enumerate() {
+        let n = &surf.name;
+        if let Some((v, percent)) = w.radius.filter(|_| surf.c != 0.) {
+            let size = if percent { v / 100. / surf.c.abs() } else { v };
+            if size < 0.5 / surf.c.abs() {
+                tols.push(entry(Kind::Radius, i, i, size, format!("S{n},{n},radius"), (v, if percent { "%" } else { "mm" })));
+            } else {
+                notes.push(format!("Surface {n}: a radius tolerance of half the radius or more is no tolerance, so it is left out."));
+            }
+        }
+        // The thickness of the last surface leads to the image, which does not move.
+        if i == last {
+            continue;
+        }
+        if let Some(v) = w.thickness {
+            tols.push(entry(Kind::Thickness, i, i, v, format!("S{n},{n},thickness"), (v, "mm")));
+        }
+        if surf.glass == "AIR" || surf.glass == "MIRROR" {
+            continue;
+        }
+        let name = format!("E{n},{n}-{},", sys.surfs[i + 1].name);
+        if let Some(v) = w.index {
+            tols.push(entry(Kind::Index, i, i + 1, v, format!("{name}index"), (v, "")));
+        }
+        if let Some(v) = w.tilt {
+            tols.push(entry(Kind::Tilt, i, i + 1, v, format!("{name}tilt"), (v.to_degrees() * 60., "arcmin")));
+        }
+        if let Some(v) = w.decenter {
+            tols.push(entry(Kind::Decenter, i, i + 1, v, format!("{name}decenter"), (v * 1000., "um")));
+        }
+        if let Some(v) = w.wedge {
+            tols.push(entry(Kind::Wedge, i, i + 1, v, format!("{name}wedge"), (v.to_degrees() * 60., "arcmin")));
+        }
+    }
+    let mut items = vec![];
+    if tols.is_empty() {
+        items.push(Item::nc("tolerances", "this lens has no surface or element that the widths fit".into()));
+        return (items, notes);
+    }
+    let mut all = vec![];
+    for t in &tols {
+        match alone(&sys, &s, t, 1.) {
+            Ok(v) => all.push((t, v)),
+            Err(e) => items.push(Item::nc(&t.name(), format!("with this error {e}"))),
+        }
+    }
+    all.sort_by(|a, b| b.1 .1.total_cmp(&a.1 .1));
+    for (k, (t, v)) in all.iter().enumerate() {
+        items.push(Item::tagged("Tolerance", &format!("{}. {}", k + 1, t.name()), V::Pass, format!("{} takes the worst rms spot from {} to {} um", size_words(t, 1.), um(base), um(v.1))));
+    }
+    notes.push("Sensitivity: one error at a time at both ends of its tolerance; tilt, decenter and wedge up, down and sideways. The image plane stays. Each glass is moved on its own, also in a cemented group. All wavelengths count the same in the tolerance spot.".to_string());
+    if let (Some(lim), Some(want)) = (lim, want) {
+        let ones = vec![1.; tols.len()];
+        let comps = if focus { vec![Comp::Focus] } else { vec![] };
+        let drawn = draw(&sys, &s, &tols, &ones, &comps, trials, seed);
+        items.push(verdict(&drawn, lim, want));
+        if let Some(v) = ninth(&drawn) {
+            notes.push(format!("9 of 10 lenses are at {} um or less.", um(v)));
+        }
+        notes.push(format!("{trials} random lenses, seed {seed}. Errors are drawn evenly over the whole tolerance.{}", if focus { " The image plane is refocused for each lens." } else { "" }));
+    }
+    (items, notes)
+}
+
 pub fn run(args: &[String]) -> Outcome {
     if args.is_empty() || args.iter().any(|a| a == "--help" || a == "-h") {
         return Outcome { stdout: HELP.into(), ..Outcome::default() };

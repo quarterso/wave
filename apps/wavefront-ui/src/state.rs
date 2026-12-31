@@ -922,6 +922,15 @@ impl Wavefront {
         });
     }
 
+    /// The job that opens a Zemax lens file, run with its made-up lens.
+    pub fn zmx_example(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go_to(Page::Jobs, window, cx);
+        self.jobs.update(cx, |j, cx| {
+            j.open("zmx", cx);
+            j.try_example(cx);
+        });
+    }
+
     /// Asks for a folder for the two tables of the example lens, so that a person has files of their own to change.
     pub fn ask_lens(&mut self, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Save here".into()) });

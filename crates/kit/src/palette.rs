@@ -15,6 +15,12 @@ pub fn series(i: usize) -> Hsla {
     c(SERIES[i % SERIES.len()])
 }
 
+/// The ramp of a heat map, such as a noise map: dark blue at 0, through green and yellow, to red at 1.
+pub fn heat(level: f32) -> Hsla {
+    let level = level.clamp(0., 1.);
+    gpui::hsla((1. - level) * 0.66, 0.85, 0.15 + 0.4 * level, 1.)
+}
+
 /// The kinds of words in code, as an editor colours them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Code {

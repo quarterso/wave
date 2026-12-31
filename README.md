@@ -15,10 +15,28 @@ There is no scored list of jobs for Wave.
 ## What is not proven
 
 - **This is pre-release software, built with Claude Code.** No engineer outside the project is known to have used it for real work. Do not rely on an answer without your own check.
-- This copy was built and its tests were run on 29 December 2026 on Ubuntu under Windows (WSL). It has not been built on Windows or macOS, and the ten minute try below has not been run on it.
+- This copy was built and its tests were run on 30 December 2026 on Ubuntu under Windows (WSL). It has not been tried by a person on Windows or macOS, and the ten minute try below has not been run on it.
 - Some tests need files that are not in this repository. They were removed, and other tests may fail for the same reason.
 
 The app answers PASS, FAIL or Not checked. Something that is missing or cannot be read is meant to show as Not checked, never as a pass. If you see otherwise, that is a bug. What it never checks is in [docs/guide/wave-limits.md](docs/guide/wave-limits.md).
+
+## Install
+
+Downloads are under [Releases](../../releases). If there are none yet, build the app as shown below.
+
+| System | File | Steps |
+|---|---|---|
+| Windows 10 or 11, 64 bit | `Wave-VERSION-windows-x64.exe` | Run it. It installs for you only and needs no administrator |
+| The same, without installing | `Wave-VERSION-windows-x64.zip` | Unpack it and open `Wave\Wave.exe`. Keep the folder together |
+| macOS 12 or newer | `Wave-VERSION-macos-arm64.dmg` for Apple Silicon, `-macos-x64.dmg` for Intel | Open it and drag Wave to Applications |
+| Linux, 64 bit, glibc 2.35 or newer | `Wave-VERSION-linux-x64.tar.gz` | Unpack it and start `Wave/Wave`. `./add-to-menu.sh` in that folder adds it to your menu. You need a Vulkan driver |
+
+**The builds are not signed.** Windows and macOS cannot tell who made them, and they warn you:
+
+- **Windows** shows "Windows protected your PC" (SmartScreen). Choose **More info**, then **Run anyway**.
+- **macOS** says that Apple could not verify the app (Gatekeeper). Close the message with **Done**. Open **System Settings**, **Privacy & Security**, scroll down, and choose **Open Anyway** beside Wave. You do this once for each version.
+
+That allows this one app. Leave SmartScreen and Gatekeeper switched on. Take the file only from the Releases page of this repository, and compare it with `SHA256SUMS` there: `Get-FileHash FILE` on Windows, `shasum -a 256 FILE` on macOS, `sha256sum FILE` on Linux. If you see a different warning, or a virus scanner removes the file, do not go around it: open an issue.
 
 ## Build
 

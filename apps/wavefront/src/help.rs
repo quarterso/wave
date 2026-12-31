@@ -46,6 +46,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ("reconcile", "wave reconcile drawing.csv design.csv \"radius within 0.01 mm, thickness within 0.05 mm\""),
     ("tolerances", "wave tolerances design.csv \"radius 0.2 %, thickness 0.05 mm, tilt 2 arcmin, decenter 30 um, index 0.001, wedge 1 arcmin\""),
     ("warp", "wave warp distortion.csv \"field is height, field by panel, panel 200 x 200 px, full field 150 px, grid 21 x 21, max error <= 0.5 px\""),
+    ("zmx", "wave zmx lens.zmx --index glass.csv --to picture.svg"),
     ("rays", "wave rays lens.csv index.csv \"wavelength 587.6 nm, beam 10 mm, field 0 deg, field 5 deg, focus best, spot rms <= 25 um\""),
     ("prescription", "wave prescription lens.csv \"set 2 radius -48 mm\" --to new.csv"),
     ("glass-swap", "wave glass-swap lens.csv index.csv \"replace N-BK7 with N-K5, wavelength 587.6 nm, beam 10 mm, field 0 deg, focus paraxial, spot rms <= 45 um\""),

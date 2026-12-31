@@ -1,6 +1,6 @@
 # Wave guide
 
-> This is the source only. There are no downloads or installers: build the app as BUILD.md at the top of the source says.
+> Downloads, when there are any, are under Releases. How to install one is under Install in the [README](../../README.md). To build the app yourself, see [BUILD.md](../../BUILD.md).
 
 - [Install and first task](start-wave.md)
 - [How to](wave.md)

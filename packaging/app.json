@@ -1,0 +1,30 @@
+{
+  "name": "Wave",
+  "about": "for optics: hold measured results against the written spec",
+  "bundle_id": "quarter.wave",
+  "window_id": "quarter.wavefront",
+  "packages": [
+    "wavefront-ui",
+    "wavefront"
+  ],
+  "versions": [
+    "apps/wavefront-ui",
+    "apps/wavefront"
+  ],
+  "window": "wavefront-app",
+  "beside": {
+    "cli/wave": "wave"
+  },
+  "try": [
+    "cli/wave",
+    "apps/wavefront"
+  ],
+  "ico": "apps/wavefront/assets/wavefront.ico",
+  "data_licences": {
+    "Colour tables of the CIE (CC BY-SA 4.0)": "apps/wavefront/data/cie/LICENSE"
+  },
+  "nsis": {
+    "TOOL": "wave",
+    "SETTINGS": "Wavefront"
+  }
+}

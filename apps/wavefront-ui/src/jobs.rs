@@ -410,6 +410,15 @@ pub const JOBS: &[Job] = &[
         example: Example { files: &[("drawing.csv", "surface,radius_mm,thickness_mm,glass\n1,50,4,N-BK7\n2,-50,2,air\n3,inf,10,air\n"), ("design.csv", "surface,radius_mm,thickness_mm,glass\n1,50,4,N-SF5\n2,50,2,air\n3,inf,10,air\n")], values: &["@drawing.csv", "@design.csv"], gives: (3, "N-SF5") },
     },
     Job {
+        id: "zmx",
+        group: LENS,
+        title: "Open a Zemax lens file",
+        about: "A sequential .zmx file: layout with rays, spot diagrams, ray fans, wavefront, MTF, first order data and tolerances. Fold mirrors, tilted windows and decentred lenses are traced and drawn as they stand, without tolerances. What is not supported is named.",
+        command: &["zmx"],
+        fields: &[file("Lens file", "Zemax sequential lens, .zmx"), more("Focus, limits and tolerances", "{}", "radius 0.2 %, thickness 0.05 mm, spot rms <= 40 um, yield >= 90 %. With tilts: aim stop"), Field::may("Indices of glasses that are not built in", Ask::File, Goes::After("--index"), "CSV: glass,wavelength_nm,index"), Field::may("Glass catalog", Ask::File, Goes::After("--catalog"), "AGF file of a glass maker"), Field::may("Save the lens file as", Ask::New("zmx"), Goes::After("--save-zmx"), ""), Field::may("Save the lens table as", Ask::New("csv"), Goes::After("--save-lens"), ""), Field::may("Save the index table as", Ask::New("csv"), Goes::After("--save-index"), ""), Field::must("Layout, spot diagrams and ray fans", Ask::Chart, Goes::After("--to"), "")],
+        example: Example { files: &[("doublet.zmx", include_str!("../../wavefront/example/doublet.zmx"))], values: &["@doublet.zmx", "radius 0.2 %, thickness 0.05 mm, tilt 2 arcmin", "", "", "", "", "", ""], gives: (0, "First order focal length") },
+    },
+    Job {
         id: "rays",
         group: LENS,
         title: "Trace rays and read the spot",

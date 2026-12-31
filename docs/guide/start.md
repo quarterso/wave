@@ -1,6 +1,6 @@
 # Install and first minutes
 
-> This is the source only. There are no downloads or installers: build the apps as BUILD.md at the top of the source says.
+> Downloads, when there are any, are under Releases. How to install one is under Install in the [README](../../README.md). To build the app yourself, see [BUILD.md](../../BUILD.md).
 
 Pick your app. Each page has the install on Windows, macOS and Linux, and a first task of a few minutes.
 
@@ -29,7 +29,7 @@ No build is signed yet, so Windows and macOS warn you. Run a build only when you
 If Windows or macOS shows a different warning, or a virus scanner removes a file, do not get round it: [tell us](report.md).
 
 ## Check the download
-If a `.sha256` file came with your download, the two long numbers have to be the same.
+`SHA256SUMS` lies beside the download. The long number of your file has to be the one in it.
 
 | System | Command |
 |---|---|
@@ -38,4 +38,4 @@ If a `.sha256` file came with your download, the two long numbers have to be the
 | Linux | `sha256sum FILE` |
 
 ## If you got a Windows installer
-A file such as `Kernel-0.0.5-windows-x64.exe` installs for you only, with no administrator. To remove it: Windows Settings, Apps, then the app, Uninstall. It asks whether your settings should go too. With them goes work that you have not saved to a file yet. Your projects are never touched.
+A file such as `Wave-VERSION-windows-x64.exe` installs for you only, with no administrator. To remove it: Windows Settings, Apps, then the app, Uninstall. It asks whether your settings should go too. With them goes work that you have not saved to a file yet. Your projects are never touched.

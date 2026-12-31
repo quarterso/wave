@@ -39,7 +39,7 @@ fn every_command_has_a_help_with_one_example() {
             assert!(text.contains(option.as_str()), "{c}: {option} is not in {text}");
         }
         // One that needs no file can be typed as it stands. Its limit may fail, but it is read.
-        if ![".csv", ".txt", ".png", ".s1p", ".ies"].iter().any(|e| example.contains(e)) {
+        if ![".csv", ".txt", ".png", ".s1p", ".ies", ".zmx"].iter().any(|e| example.contains(e)) {
             let typed = words(&example);
             let r = wavefront(&typed[1..].iter().map(String::as_str).collect::<Vec<_>>());
             assert!(matches!(r.code, 0 | 3 | 5) && r.err.is_empty(), "{example}: {}{}", r.out, r.err);

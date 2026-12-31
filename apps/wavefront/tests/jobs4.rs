@@ -336,3 +336,27 @@ fn row_40_thickness_edge_track_and_ray_angle_limits_are_obeyed() {
     assert_eq!(r.code, 3, "{}{}", r.out, r.err);
     assert!(r.out.contains("FAIL ray angle") && !std::path::Path::new(&to).exists(), "{}", r.out);
 }
+
+/// The example lens file: an achromatic doublet of about 100 mm. By hand with the d-line indices 1.5168 and 1.62004 (paraxial trace
+/// through R = 44.8, -44.8, -819 mm, 6 and 3 mm thick): focal length 99.54 mm, back focus 93.27 mm.
+#[test]
+fn a_zemax_lens_file_is_opened_traced_and_drawn() {
+    let d = Dir::new("zmx");
+    let lens = d.file("doublet.zmx", include_str!("../example/doublet.zmx"));
+    let svg = d.0.join("picture.svg").to_string_lossy().into_owned();
+    let r = wavefront(&["zmx", &lens, "radius 0.2 %, thickness 0.05 mm, tilt 2 arcmin", "--to", &svg]);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    assert!(r.out.contains("First order focal length: 99.5") && r.out.contains("back focus: 93.2"), "{}", r.out);
+    assert!(r.out.contains("Tolerance 1. "), "{}", r.out);
+    // At 3 deg the wavefront is too steep for 64 rays across, so it is sampled on 128 and worked out.
+    assert!(r.out.contains("field 3 deg: the wavefront is steep, so it was sampled on 128 rays"), "{}", r.out);
+    assert!(!r.out.contains("Not checked"), "{}", r.out);
+    let picture = std::fs::read_to_string(&svg).unwrap();
+    assert!(picture.contains("Spot diagrams") && picture.contains("Ray fans") && picture.ends_with("</svg>\n"));
+    assert!(picture.contains("Wavefront fans") && picture.contains("Diffraction MTF"));
+    assert!(r.out.contains("Strehl ratio") && r.out.contains("Seidel sum") && r.out.contains("Colour lateral"), "{}", r.out);
+    // A surface type that is not traced is named, and no number is shown.
+    let bad = d.file("bad.zmx", &include_str!("../example/doublet.zmx").replacen("TYPE STANDARD\n  CURV 0.022", "TYPE COORDBRK\n  CURV 0.022", 1));
+    let r = wavefront(&["zmx", &bad]);
+    assert!(r.code == 5 && r.out.contains("COORDBRK") && !r.out.contains("focal length"), "{}{}", r.out, r.err);
+}

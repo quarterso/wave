@@ -1,0 +1,117 @@
+# Makes the downloads of this app. Push a tag such as v0.2.0, and a DRAFT release with them appears under Releases. Nobody but
+# the maintainers sees a draft: look at it, try the files, and publish it by hand. docs/releasing.md has the steps.
+# Started by hand on a branch, it builds the same files, leaves them with the run for a week, and makes no release.
+#
+# It never runs for a pull request. Only the last job may write, and that job runs no code of this repository. No secret is
+# used but the token that GitHub gives each run. The three actions are GitHub's own, each fixed to one commit.
+name: release
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      title: ${{ steps.version.outputs.title }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        run: python3 packaging/package.py check
+      - run: python3 packaging/package.py notes notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notes
+          path: notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    name: ${{ matrix.system }}
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # This image has NSIS, which makes the installer. The newer Windows image does not.
+          - { system: windows-x64, runner: windows-2022, python: python }
+          # Xcode 16 on this image has the metal compiler that the window library needs. In Xcode 26 it is a download of its own.
+          - { system: macos-arm64, runner: macos-15, python: python3 }
+          - { system: macos-x64, runner: macos-15-intel, python: python3 }
+          # The oldest Ubuntu there is here: the programs need its glibc, 2.35, or a newer one.
+          - { system: linux-x64, runner: ubuntu-22.04, python: python3 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: never
+      # The TLS library brings its assembled files for Windows, so NASM is not needed.
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Libraries for Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config cmake libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb1-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev libvulkan1
+      - name: Build
+        run: ${{ matrix.python }} packaging/package.py build
+      - name: Put the programs into one folder
+        run: ${{ matrix.python }} packaging/package.py stage
+      # SIGNING GOES HERE, for the programs: Windows, every .exe and .dll in target/package/stage. For macOS see stage_macos
+      # in package.py. Nothing is signed yet. Keep the certificate in an environment of this repository that needs an approval.
+      - name: Make the downloads
+        run: ${{ matrix.python }} packaging/package.py wrap
+      # AND HERE, for the downloads: Windows, the .exe in target/package/out. macOS, notarise the .dmg and staple it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: download-${{ matrix.system }}
+          path: target/package/out/*
+          if-no-files-found: error
+          # They are compressed already.
+          compression-level: 0
+          retention-days: 7
+
+  draft:
+    name: Draft release
+    needs: [check, build]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: got
+      - name: Make the draft, or fill the one that is there
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          TITLE: ${{ needs.check.outputs.title }}
+        run: |
+          mkdir files
+          mv got/download-*/* files/
+          (cd files && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS)
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          case $draft in
+            none) gh release create "$TAG" --draft --prerelease --verify-tag --title "$TITLE" --notes-file got/notes/notes.md files/* ;;
+            true) gh release upload "$TAG" --clobber files/* ;;
+            *) echo "$TAG is published already. Its files are not replaced: make a new version." >&2; exit 1 ;;
+          esac

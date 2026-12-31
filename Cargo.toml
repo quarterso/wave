@@ -29,6 +29,12 @@ serde_json = { version = "1", features = ["preserve_order"] }
 quarter-engine = { path = "crates/engine" }
 quarter-shell = { path = "crates/shell" }
 
+# The sums over the meshes of a part take minutes without this, and seconds with it, also in a test.
+[profile.dev.package.statics]
+opt-level = 2
+[profile.dev.package.quarter-solid]
+opt-level = 2
+
 [profile.release]
 strip = true
 lto = "thin"

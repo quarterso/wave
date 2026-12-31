@@ -50,6 +50,11 @@ mod vergence;
 mod warp;
 mod pupil;
 mod rays;
+mod zaber;
+mod zdesign;
+mod tilt;
+mod zmx;
+mod zwave;
 mod prescription;
 mod swap;
 mod ghosts;
@@ -154,6 +159,7 @@ usage:
   wave reconcile DRAWING.csv DESIGN.csv                        radii, thickness and glass of a drawing against the design
   wave tolerances DESIGN.csv, radius 0.2 %, thickness 0.05 mm, tilt 2 arcmin, ...   the tolerance list of a lens (see: wave tolerances --help)
   wave warp DISTORTION.csv, field is height, field by panel, panel 2064 x 2208 px, ...   a distortion correction map, checked (see: wave warp --help)
+  wave zmx LENS.zmx, focus as drawn --to picture.svg   open a Zemax sequential lens file: layout, spots, ray fans, first order, tolerances
   wave rays LENS.csv INDEX.csv, wavelength 587.6 nm, beam 10 mm, field 0 deg, focus best, spot rms <= 20 um   trace rays, read the spot
   wave prescription LENS.csv, set 2 radius -48 mm --to new.csv   enter, check and change radius, thickness, glass and aperture
   wave glass-swap LENS.csv INDEX.csv, replace N-BK7 with N-K5, ...   a different glass in a lens, and the change of focus and spot
@@ -2111,6 +2117,9 @@ fn dispatch(args: &[String]) -> Outcome {
     }
     if args.first().is_some_and(|a| a == "sag") {
         return sag::run(&args[1..]);
+    }
+    if args.first().is_some_and(|a| a == "zmx") {
+        return zmx::run(&args[1..]);
     }
     if args.first().is_some_and(|a| a == "rays") {
         return rays::run(&args[1..]);

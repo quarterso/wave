@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 
 use super::cmd::*;
 use super::reconcile;
+use super::tilt::Turn;
 use super::{fmt, number_and_unit, tab, unit, Dim, Outcome};
 
 pub const HELP: &str = "\
@@ -62,6 +63,46 @@ pub(super) struct Surf {
     /// Added to the index of the glass behind this surface.
     pub dn: f64,
     pub poses: Vec<Pose>,
+    /// Even asphere terms added to the conic: the factor of r^4, r^6, r^8 and so on, in mm. Empty for a plain surface.
+    pub asph: Vec<f64>,
+    /// A coordinate break: the axes change here, and no ray does. The other numbers but t are then not used.
+    pub turn: Option<Turn>,
+}
+
+impl Surf {
+    /// The sag at r mm from the axis, with the asphere terms. None where the conic has no point.
+    pub fn sag(&self, r: f64) -> Option<f64> {
+        sag(self.c, self.k, r).map(|z| z + self.asph.iter().enumerate().map(|(i, a)| a * r.powi(2 * i as i32 + 4)).sum::<f64>())
+    }
+
+    /// The slope dz/dr. None at and beyond the rim of the conic.
+    fn slope(&self, r: f64) -> Option<f64> {
+        let q = 1. - (1. + self.k) * self.c * self.c * r * r;
+        (q > 0.).then(|| self.c * r / q.sqrt() + self.asph.iter().enumerate().map(|(i, a)| (2 * i + 4) as f64 * a * r.powi(2 * i as i32 + 3)).sum::<f64>())
+    }
+}
+
+/// Where a ray from (x, y, 0) along v meets an asphere, found by Newton steps from the conic, and the unit normal there.
+fn aspheric(s: &Surf, x: f64, y: f64, v: V3, start: f64) -> Result<(V3, V3), Lost> {
+    let mut t = start;
+    for _ in 0..60 {
+        let (px, py) = (x + t * v[0], y + t * v[1]);
+        let r = px.hypot(py);
+        let (Some(z), Some(m)) = (s.sag(r), s.slope(r)) else { return Err(Lost::Missed) };
+        let miss = t * v[2] - z;
+        let along = if r > 0. { (px * v[0] + py * v[1]) / r } else { 0. };
+        if miss.abs() < 1e-12 {
+            let (nx, ny) = if r > 0. { (-m * px / r, -m * py / r) } else { (0., 0.) };
+            let len = (nx * nx + ny * ny + 1.).sqrt();
+            return Ok(([px, py, t * v[2]], [nx / len, ny / len, 1. / len]));
+        }
+        let steep = v[2] - m * along;
+        if !(steep.abs() > 1e-9) {
+            break;
+        }
+        t -= miss / steep;
+    }
+    Err(Lost::Missed)
 }
 
 pub(super) type Index = BTreeMap<String, Vec<(f64, f64)>>;
@@ -70,6 +111,8 @@ pub(super) type Index = BTreeMap<String, Vec<(f64, f64)>>;
 pub(super) struct Sys {
     pub surfs: Vec<Surf>,
     pub index: Index,
+    /// Whether the lens file has tilts or decentres, so that nothing here may take it as round about one axis.
+    pub tilted: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -135,21 +178,24 @@ pub(super) fn step(s: &Surf, z: f64, p: V3, d: V3, n1: f64, n2: Option<f64>) -> 
     let g = v[2] - s.c * (v[0] * x + v[1] * y);
     let f = s.c * (x * x + y * y);
     let disc = g * g - a * f;
-    if disc < 0. || g == 0. {
-        return Err(Lost::Missed);
-    }
-    let t1 = f / (g + g.signum() * disc.sqrt());
-    let h = [x + t1 * v[0], y + t1 * v[1], t1 * v[2]];
-    // The other half of an ellipsoid or the other sheet of a hyperboloid is not the surface.
-    let up = 1. - s.c * (1. + s.k) * h[2];
-    if up <= 0. {
-        return Err(Lost::Missed);
-    }
+    let conic = (disc >= 0. && g != 0.).then(|| f / (g + g.signum() * disc.sqrt()));
+    let (t1, h, mut n) = if s.asph.is_empty() {
+        let Some(t1) = conic else { return Err(Lost::Missed) };
+        let h = [x + t1 * v[0], y + t1 * v[1], t1 * v[2]];
+        // The other half of an ellipsoid or the other sheet of a hyperboloid is not the surface.
+        let up = 1. - s.c * (1. + s.k) * h[2];
+        if up <= 0. {
+            return Err(Lost::Missed);
+        }
+        let len = ((s.c * h[0]).powi(2) + (s.c * h[1]).powi(2) + up * up).sqrt();
+        (t1, h, [-s.c * h[0] / len, -s.c * h[1] / len, up / len])
+    } else {
+        let (h, n) = aspheric(s, x, y, v, conic.unwrap_or(0.))?;
+        (h[2] / v[2], h, n)
+    };
     if h[0].hypot(h[1]) > s.semi * (1. + 1e-12) {
         return Err(Lost::Blocked);
     }
-    let len = ((s.c * h[0]).powi(2) + (s.c * h[1]).powi(2) + up * up).sqrt();
-    let mut n = [-s.c * h[0] / len, -s.c * h[1] / len, up / len];
     let mut ci = dot(v, n);
     if ci < 0. {
         n = [-n[0], -n[1], -n[2]];
@@ -174,6 +220,15 @@ pub(super) fn step(s: &Surf, z: f64, p: V3, d: V3, n1: f64, n2: Option<f64>) -> 
         w = turn(w, m.ax, m.ay, false);
     }
     Ok((t0 + t1, [h[0], h[1], h[2] + z], w))
+}
+
+/// A point in the frame of the vertex of a surface, after the small moves of that surface.
+pub(super) fn posed(s: &Surf, mut h: V3) -> V3 {
+    for m in s.poses.iter().rev() {
+        h = turn([h[0], h[1], h[2] - m.pivot], m.ax, m.ay, false);
+        h = [h[0] + m.dx, h[1] + m.dy, h[2] + m.pivot];
+    }
+    h
 }
 
 impl Sys {
@@ -213,10 +268,23 @@ impl Sys {
     /// Through all surfaces: a point behind the last one, and the direction there.
     pub fn trace(&self, ns: &[f64], zs: &[f64], mut p: V3, mut d: V3) -> Result<(V3, V3), Lost> {
         let mut n1 = 1.;
+        // The vertex of the surface before, in the axes of the ray, and the way from that surface.
+        let (mut from, mut way): (Option<V3>, f64) = (None, 0.);
         for (i, s) in self.surfs.iter().enumerate() {
+            if let Some(turn) = &s.turn {
+                from = from.map(|v| turn.enter(zs[i], v, d).0);
+                (p, d) = turn.enter(zs[i], p, d);
+                continue;
+            }
             let (t, h, w) = step(s, zs[i], p, d, n1, if s.glass == "MIRROR" { None } else { Some(ns[i]) })?;
-            if i > 0 && t < -1e-9 && self.surfs[i - 1].t * d[2] > 0. {
-                return Err(Lost::Crossed);
+            way += t;
+            // In a tilted lens a plane with the same index on both sides may stand across a tilted surface: it does nothing to a ray.
+            let idle = self.tilted && s.glass != "MIRROR" && ns[i] == n1;
+            if !idle {
+                if way < -1e-9 && from.is_some_and(|v| dot([-v[0], -v[1], zs[i] - v[2]], d) > 0.) {
+                    return Err(Lost::Crossed);
+                }
+                (from, way) = (Some([0., 0., zs[i]]), 0.);
             }
             (p, d, n1) = (h, w, ns[i]);
         }
@@ -276,7 +344,7 @@ pub(super) fn load(lens: &str, index: &str) -> Result<Sys, Outcome> {
             return Err(bad(&format!("{lens}: surface {}: a semi diameter is above 0", s.name)));
         }
         let c = if r.is_finite() { 1. / r } else { 0. };
-        surfs.push(Surf { name: s.name.clone(), c, k: k.unwrap_or(0.), t, semi, glass: s.glass.clone(), dn: 0., poses: vec![] });
+        surfs.push(Surf { name: s.name.clone(), c, k: k.unwrap_or(0.), t, semi, glass: s.glass.clone(), dn: 0., poses: vec![], asph: vec![], turn: None });
     }
     let t = read_text(index).and_then(|x| tab::read(index, &x)).map_err(|e| bad(&e))?;
     if t.head != ["glass", "wavelength_nm", "index"] {
@@ -301,7 +369,7 @@ pub(super) fn load(lens: &str, index: &str) -> Result<Sys, Outcome> {
         }
         list.push((w, v));
     }
-    Ok(Sys { surfs, index: table })
+    Ok(Sys { surfs, index: table, tilted: false })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -323,6 +391,8 @@ pub(super) struct Setup {
     pub stop: usize,
     pub focus: Focus,
     pub vignetting: bool,
+    /// Vignetting factors of a field, as a lens file gives them: (field, [shift x, shift y, squeeze x, squeeze y]) of the pupil.
+    pub vig: Vec<(f64, [f64; 4])>,
 }
 
 pub(super) fn mm(s: &str) -> Option<f64> {
@@ -410,7 +480,7 @@ pub(super) fn setup(sys: &Sys, all: &[String]) -> Result<(Setup, Vec<String>), S
     for w in &waves {
         sys.indices(*w)?;
     }
-    Ok((Setup { waves, beam, object, fields: angles, stop: stop.unwrap_or(0), focus, vignetting }, rest))
+    Ok((Setup { waves, beam, object, fields: angles, stop: stop.unwrap_or(0), focus, vignetting, vig: vec![] }, rest))
 }
 
 /// The rays of one field at the plane `z0`: x, y and the slopes there.
@@ -441,6 +511,10 @@ impl Hits {
 
 /// The first point and direction of the ray through (px, py) of the entrance pupil, at `zp` from the first vertex.
 pub(super) fn launch(s: &Setup, field: f64, zp: f64, px: f64, py: f64) -> (V3, V3) {
+    let (px, py) = match s.vig.iter().find(|v| v.0 == field) {
+        Some((_, [dx, dy, cx, cy])) => (dx * s.beam / 2. + px * (1. - cx), dy * s.beam / 2. + py * (1. - cy)),
+        None => (px, py),
+    };
     let p = [px, py, zp];
     match s.object {
         None => {
@@ -475,6 +549,9 @@ pub(super) fn plane(sys: &Sys, s: &Setup) -> Result<f64, String> {
     let (zs, drawn) = sys.places();
     if s.focus == Focus::Drawn {
         return Ok(drawn);
+    }
+    if sys.tilted && s.focus == Focus::Paraxial {
+        return Err("focus paraxial is not supported for a lens with tilts or decentres; use focus as drawn or focus best".into());
     }
     let ns = sys.indices(s.waves[0])?;
     let b = sys.back(&ns, s.object).filter(|b| b.abs() < 1e7).ok_or("the lens has no paraxial image at a finite distance; use focus as drawn")?;
@@ -613,8 +690,11 @@ pub(super) fn first_order(sys: &Sys, s: &Setup) -> Result<String, String> {
     Ok(format!("{f}{b} at {} nm", fmt(s.waves[0])))
 }
 
-/// The Airy radius of the axial cone, in mm.
-fn airy(sys: &Sys, s: &Setup) -> Option<f64> {
+/// The Airy radius of the axial cone, in mm. None for a lens with tilts, which has no one cone.
+pub(super) fn airy(sys: &Sys, s: &Setup) -> Option<f64> {
+    if sys.tilted {
+        return None;
+    }
     let ns = sys.indices(s.waves[0]).ok()?;
     let zp = pupil(sys, s).ok()?;
     let (y, u) = match s.object {
@@ -653,6 +733,12 @@ fn path(sys: &Sys, s: &Setup, ns: &[f64], zp: f64, field: f64, py: f64, front: f
 /// A section of the lens through its axis, to scale, as SVG: each surface, the glass between, the image plane and five rays of
 /// each field. A ray that does not get through is drawn dashed up to where it ends.
 fn drawing(sys: &Sys, s: &Setup, image: Option<f64>) -> Result<String, String> {
+    let (wide, high, body) = drawing_parts(sys, s, image)?;
+    Ok(format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{wide:.0}\" height=\"{high:.0}\" viewBox=\"0 0 {wide:.0} {high:.0}\"><rect width=\"100%\" height=\"100%\" fill=\"#fff\"/>\n{body}</svg>\n"))
+}
+
+/// The same drawing without its frame, with its width and height, to stand among other pictures.
+pub(super) fn drawing_parts(sys: &Sys, s: &Setup, image: Option<f64>) -> Result<(f64, f64, String), String> {
     const INK: [&str; 5] = ["#1f5fbf", "#c2410c", "#15803d", "#7e22ce", "#b91c1c"];
     let ns = sys.indices(s.waves[0])?;
     let zp = pupil(sys, s)?;
@@ -661,7 +747,7 @@ fn drawing(sys: &Sys, s: &Setup, image: Option<f64>) -> Result<String, String> {
         let surf = &sys.surfs[i];
         (-20..=20).filter_map(|k| {
             let y = surf.semi * f64::from(k) / 20.;
-            sag(surf.c, surf.k, y.abs()).map(|x| (zs[i] + x, y))
+            surf.sag(y.abs()).map(|x| (zs[i] + x, y))
         }).collect()
     };
     let outlines: Vec<_> = (0..sys.surfs.len()).map(outline).collect();
@@ -690,7 +776,7 @@ fn drawing(sys: &Sys, s: &Setup, image: Option<f64>) -> Result<String, String> {
     let (wide, high) = ((z1 - z0) * k + 40., (y1 - y0) * k + 70.);
     let at = |p: (f64, f64)| format!("{:.2},{:.2}", 20. + (p.0 - z0) * k, 20. + (y1 - p.1) * k);
     let line = |pts: &[(f64, f64)]| pts.iter().map(|p| at(*p)).collect::<Vec<_>>().join(" ");
-    let mut o = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{wide:.0}\" height=\"{high:.0}\" viewBox=\"0 0 {wide:.0} {high:.0}\"><rect width=\"100%\" height=\"100%\" fill=\"#fff\"/>\n");
+    let mut o = String::new();
     for i in 0..sys.surfs.len().saturating_sub(1) {
         if sys.surfs[i].glass != "AIR" && sys.surfs[i].glass != "MIRROR" {
             let mut shape = outlines[i].clone();
@@ -711,8 +797,8 @@ fn drawing(sys: &Sys, s: &Setup, image: Option<f64>) -> Result<String, String> {
     }
     let fields = s.fields.iter().enumerate().map(|(i, f)| format!("<tspan fill=\"{}\">{}</tspan>", INK[i % INK.len()], field_name(s, *f))).collect::<Vec<_>>().join("  ");
     let lost = if rays.iter().any(|r| !r.2) { ". Dashed rays do not get through" } else { "" };
-    o += &format!("<text x=\"20\" y=\"{:.0}\" font-family=\"sans-serif\" font-size=\"13\" fill=\"#0f172a\">{fields}  to scale, {} nm{lost}</text>\n</svg>\n", high - 20., fmt(s.waves[0]));
-    Ok(o)
+    o += &format!("<text x=\"20\" y=\"{:.0}\" font-family=\"sans-serif\" font-size=\"13\" fill=\"#0f172a\">{fields}  to scale, {} nm{lost}</text>\n", high - 20., fmt(s.waves[0]));
+    Ok((wide, high, o))
 }
 
 pub fn run(args: &[String]) -> Outcome {

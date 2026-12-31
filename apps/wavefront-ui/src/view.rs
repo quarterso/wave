@@ -68,6 +68,7 @@ impl Wavefront {
         let start = quarter_kit::pieces::welcome_with(t, "Check a measured file against its spec, or trace and draw a lens. Each requirement ends as PASS, FAIL or Not checked. The examples are made-up numbers.", [
             button(t, "start-example", "Try an example", Some("layout-grid"), first, cx.listener(|s, _, _, cx| s.sample("vr-lens", cx))).debug_selector(|| "start-example".into()).into_any_element(),
             button(t, "start-check", "Open a spec…", Some("folder-open"), own, cx.listener(|s, _, _, cx| s.ask_spec(cx))).into_any_element(),
+            button(t, "start-zmx", "Open an example .zmx lens", Some("layers"), Kind::Quiet, cx.listener(|s, _, w, cx| s.zmx_example(w, cx))).debug_selector(|| "start-zmx".into()).into_any_element(),
             button(t, "start-lens", "Trace an example lens", Some("layers"), Kind::Quiet, cx.listener(|s, _, w, cx| s.trace_example(w, cx))).debug_selector(|| "start-lens".into()).into_any_element(),
             button(t, "start-own-lens", "Type your own lens…", Some("file-text"), Kind::Quiet, cx.listener(|s, _, _, cx| s.ask_lens(cx))).debug_selector(|| "start-own-lens".into()).into_any_element(),
             button(t, "start-calc", "Type a calc line", Some("equal"), Kind::Quiet, cx.listener(|s, _, w, cx| s.go_to(Page::Calc, w, cx))).into_any_element(),
