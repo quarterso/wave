@@ -13,6 +13,8 @@ use quarter_kit::report::As;
 use quarter_report::Report;
 use quarter_shell::theme::Theme;
 
+use crate::design::LEFT;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
     Home,
@@ -623,6 +625,16 @@ impl Wavefront {
             [one] => s.keeping_problem(cx, |s, cx| s.open_any(one, cx)),
             _ => s.restore_left(cx),
         }
+        let weak = cx.entity().downgrade();
+        let (ask, save, gone) = (weak.clone(), weak.clone(), weak);
+        quarter_kit::titlebar::before_close_ask_then(
+            window,
+            cx,
+            move |cx| ask.update(cx, |s, _| s.close_question()).ok().flatten(),
+            move |_, cx| save.update(cx, |s, cx| s.save_at_close(cx)).unwrap_or(false),
+            // Only the lens was asked about: the calc line comes back at the next start, as it always does.
+            move |_, cx| _ = gone.update(cx, |s, _| s.drafts.done(&unfiled("lens"))),
+        );
         s
     }
 
@@ -632,18 +644,22 @@ impl Wavefront {
         let before = self.notice.take().filter(|n| !n.1);
         open(self, cx);
         // That a sign-off was taken off does not replace a file that did not open, and is no news when these files have one again.
-        if let Some(problem) = before.filter(|b| self.notice.as_ref().is_none_or(|n| n.1 || n.0 == TAKEN_OFF) && !(b.0 == TAKEN_OFF && self.sign.is_some())) {
+        if let Some(mut problem) = before.filter(|b| self.notice.as_ref().is_none_or(|n| n.1 || n.0 == TAKEN_OFF) && !(b.0 == TAKEN_OFF && self.sign.is_some())) {
+            // Nor does it take away that a lens which is in no file is behind the one that was opened.
+            if self.notice.as_ref().is_some_and(|n| n.0.ends_with(LEFT)) {
+                problem.0 = format!("{} {LEFT}", problem.0);
+            }
             self.notice = Some(problem);
             cx.notify();
         }
     }
 
-    /// Wave writes no file of its own: what a person typed here and would lose is the calc line.
+    /// What a person typed here and would lose: the calc line, and each lens that is in no file yet, also with a cell that cannot be read.
     pub fn unsaved_work(&self, cx: &gpui::App) -> Vec<Work> {
         let line = self.calc.read(cx).text();
         // An example that was only pressed is not a line of theirs: it is not brought back at the next start.
         let mut all: Vec<Work> = (!line.trim().is_empty() && !CALC.iter().any(|x| x.2 == line.trim())).then(|| Work { file: unfiled("calc"), text: line.to_string(), was: String::new() }).into_iter().collect();
-        if let Some(Ok(text)) = self.bench.as_ref().filter(|b| b.unsaved()).map(|b| b.history.now().to_zmx()) {
+        if let Some(text) = self.bench.as_ref().and_then(|b| b.history.to_draft()) {
             all.push(Work { file: unfiled("lens"), text, was: String::new() });
         }
         all
@@ -661,7 +677,8 @@ impl Wavefront {
         if self.bench.is_some() {
             self.page = Page::Lens;
             if self.notice.is_none() {
-                self.say("The lens you had not saved is back.", true, cx);
+                let more = self.bench.as_ref().is_some_and(|b| !b.history.left().is_empty());
+                self.say(if more { "The lenses you had not saved are back. Press Undo to get the one before." } else { "The lens you had not saved is back." }, true, cx);
             }
         }
     }
@@ -671,8 +688,14 @@ impl Wavefront {
     pub fn bring_back(&mut self, cx: &mut Context<Self>) -> bool {
         let page = self.page;
         // The lens that was not saved comes back too, without a change of page.
-        if let Some(lens) = self.drafts.find(&unfiled("lens"), "").and_then(|d| wavefront::editor::Lens::from_zmx("lens.zmx", &d.text).ok()) {
-            self.bring_back_lens(lens, cx);
+        if let Some(d) = self.drafts.find(&unfiled("lens"), "") {
+            match wavefront::editor::History::from_draft(&d.text) {
+                Ok(all) => all.into_iter().for_each(|lens| self.bring_back_lens(lens, cx)),
+                Err(_) => {
+                    let place = self.drafts.unread(&unfiled("lens")).map_or("It is still kept.".to_string(), |to| format!("Its text is in {}.", to.display()));
+                    self.say(format!("The lens you had not saved cannot be read any more. {place}"), false, cx);
+                }
+            }
             self.page = page;
         }
         let Some(found) = self.drafts.find(&unfiled("calc"), "") else { return false };
@@ -1751,7 +1774,9 @@ mod tests {
 
 #[cfg(test)]
 mod draft_tests {
-    use super::Wavefront;
+    use wavefront::editor::Column;
+
+    use super::{Page, Wavefront};
 
     fn keeping<'a>(cx: &'a mut gpui::TestAppContext, drafts: &std::path::Path) -> (gpui::Entity<Wavefront>, &'a mut gpui::VisualTestContext) {
         cx.update(|cx| quarter_kit::settings::init("Wavefront", &[], cx));
@@ -1785,6 +1810,99 @@ mod draft_tests {
         let (line, shown) = w.read_with(cx, |w, cx| (w.calc.read(cx).text().to_string(), w.calc_shown.is_some()));
         assert_eq!(line, typed);
         assert!(shown, "and it is worked out again");
+        let _ = std::fs::remove_dir_all(drafts);
+    }
+
+    /// A lens with a half typed number and a glass that Wave does not know comes back with both. After Don't save it does not, and the
+    /// calc line, which nobody asked about, does.
+    #[gpui::test]
+    fn a_lens_with_a_cell_that_cannot_be_read_comes_back(cx0: &mut gpui::TestAppContext) {
+        let drafts = std::env::temp_dir().join(format!("wavefront-draft-lens-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&drafts);
+        let typed = "beam, wavelength 1064 nm, waist 0.7 mm";
+        let kept = |cx: &mut gpui::VisualTestContext| {
+            cx.run_until_parked();
+            cx.executor().advance_clock(std::time::Duration::from_millis(1500));
+            cx.run_until_parked();
+        };
+        {
+            let (w, cx) = keeping(cx0, &drafts);
+            w.update(cx, |w, cx| {
+                w.new_lens(cx);
+                w.change_lens(|l| l.set_cell(1, Column::Radius, "-300"), cx);
+            });
+            // Kept once while it could be read, and then again with what cannot.
+            kept(cx);
+            w.update(cx, |w, cx| {
+                w.change_lens(|l| l.set_cell(0, Column::Radius, "-"), cx);
+                w.change_lens(|l| l.set_cell(0, Column::Glass, "unobtanium"), cx);
+            });
+            kept(cx);
+            cx.update(|w, _| w.remove_window());
+        }
+        cx0.run_until_parked();
+        {
+            let (w, cx) = keeping(cx0, &drafts);
+            let cells = w.read_with(cx, |w, _| w.bench.as_ref().map(|b| [(0, Column::Radius), (0, Column::Glass), (1, Column::Radius)].map(|(row, column)| b.history.now().cell(row, column).to_string())));
+            assert_eq!(cells, Some(["-", "unobtanium", "-300"].map(String::from)));
+            assert!(w.read_with(cx, |w, _| w.page == Page::Lens && w.bench.as_ref().is_some_and(|b| b.unsaved())));
+            let calc = w.read_with(cx, |w, _| w.calc.clone());
+            calc.update(cx, |i, cx| i.set_by_automation(typed, cx));
+            kept(cx);
+            cx.update(|w, cx| quarter_kit::titlebar::close(w, cx));
+            cx.update(|w, cx| quarter_kit::ask::answer(1, w, cx)); // Don't save, in the kit's own question
+            cx.run_until_parked();
+            assert_eq!(cx.windows().len(), 0);
+        }
+        cx0.run_until_parked();
+        let (w, cx) = keeping(cx0, &drafts);
+        let (line, lens) = w.read_with(cx, |w, cx| (w.calc.read(cx).text().to_string(), w.bench.is_some()));
+        assert_eq!((line.as_str(), lens), (typed, false));
+        let _ = std::fs::remove_dir_all(drafts);
+    }
+
+    /// Wave closed by an internal error, and is started with another lens file. The lens that was not saved is one Undo back: that is
+    /// said beside the error, and it comes back once more at the start after.
+    #[gpui::test]
+    fn a_lens_from_before_a_crash_is_kept_when_another_one_is_opened(cx0: &mut gpui::TestAppContext) {
+        let drafts = std::env::temp_dir().join(format!("wavefront-draft-behind-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&drafts);
+        std::fs::create_dir_all(&drafts).unwrap();
+        let other = drafts.join("other.zmx");
+        std::fs::write(&other, wavefront::editor::Lens::doublet().to_zmx().unwrap()).unwrap();
+        let kept = |cx: &mut gpui::VisualTestContext| {
+            cx.run_until_parked();
+            cx.executor().advance_clock(std::time::Duration::from_millis(1500));
+            cx.run_until_parked();
+        };
+        {
+            let (w, cx) = keeping(cx0, &drafts);
+            w.update(cx, |w, cx| {
+                w.new_lens(cx);
+                w.change_lens(|l| l.set_cell(0, Column::Radius, "80"), cx);
+            });
+            kept(cx);
+            cx.update(|w, _| w.remove_window());
+        }
+        cx0.run_until_parked();
+        {
+            // As `Wavefront::new` does it for one file.
+            let (w, cx) = cx0.add_window_view(|window, cx| Wavefront::new(vec![], window, cx));
+            w.update(cx, |w, cx| {
+                w.drafts.dir = Some(drafts.clone());
+                w.notice = Some(("Wave closed because of an internal error last time.".into(), false));
+                w.bring_back(cx);
+                w.keeping_problem(cx, |w, cx| w.open_any(&other, cx));
+            });
+            kept(cx);
+            let (surfaces, notice) = w.read_with(cx, |w, _| (w.bench.as_ref().map(|b| b.history.now().surfaces.len()), w.notice.clone()));
+            assert_eq!(surfaces, Some(3), "the file is in front");
+            assert!(notice.is_some_and(|(t, good)| !good && t.starts_with("Wave closed because") && t.contains("Press Undo to get it back")));
+            cx.update(|w, _| w.remove_window());
+        }
+        cx0.run_until_parked();
+        let (w, cx) = keeping(cx0, &drafts);
+        assert_eq!(w.read_with(cx, |w, _| w.bench.as_ref().map(|b| b.history.now().surfaces[0].radius.clone())).as_deref(), Some("80"));
         let _ = std::fs::remove_dir_all(drafts);
     }
 }

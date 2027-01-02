@@ -70,7 +70,7 @@ impl Wavefront {
         let start = quarter_kit::pieces::welcome_with(t, "Design a lens: type its surfaces and watch the rays, focal length and spot size. Checking measured numbers against a spec is one of the tools.", [
             button(t, "start-new", "New lens", Some("plus"), first, cx.listener(|s, _, _, cx| s.new_lens(cx))).debug_selector(|| "start-new".into()).into_any_element(),
             button(t, "start-open", "Open lens file…", Some("folder-open"), own, cx.listener(|s, _, _, cx| s.ask_lens_file(cx))).debug_selector(|| "start-open".into()).into_any_element(),
-            button(t, "start-doublet", "Example: doublet", Some("circle-dot"), Kind::Quiet, cx.listener(|s, _, _, cx| s.show_lens(Lens::doublet(), cx))).debug_selector(|| "start-doublet".into()).into_any_element(),
+            button(t, "start-doublet", "Example: doublet", Some("circle-dot"), Kind::Quiet, cx.listener(|s, _, _, cx| s.start_lens(Lens::doublet(), cx))).debug_selector(|| "start-doublet".into()).into_any_element(),
             button(t, "start-check", "Check against a spec…", Some("file-text"), Kind::Quiet, cx.listener(|s, _, _, cx| s.ask_spec(cx))).into_any_element(),
             button(t, "start-example", "Example spec check", Some("layout-grid"), Kind::Quiet, cx.listener(|s, _, _, cx| s.sample("vr-lens", cx))).debug_selector(|| "start-example".into()).into_any_element(),
             button(t, "start-calc", "Type a calc line", Some("equal"), Kind::Quiet, cx.listener(|s, _, w, cx| s.go_to(Page::Calc, w, cx))).into_any_element(),
@@ -84,8 +84,8 @@ impl Wavefront {
             self.tile(format!("calc {i}").into(), title.to_string(), about.to_string(), "equal").on_click(cx.listener(move |s, _, w, cx| s.calc_try(line, w, cx)))
         }).collect();
         let lenses = vec![
-            self.tile("lens new".into(), "Single lens".to_string(), "One N-BK7 lens of 100 mm at f/5. The first lens to change.".to_string(), "circle-dot").on_click(cx.listener(|s, _, _, cx| s.show_lens(Lens::new_design(), cx))),
-            self.tile("lens doublet".into(), "Cemented doublet".to_string(), "Two glasses that bring the colours closer together, 100 mm.".to_string(), "circle-dot").on_click(cx.listener(|s, _, _, cx| s.show_lens(Lens::doublet(), cx))),
+            self.tile("lens new".into(), "Single lens".to_string(), "One N-BK7 lens of 100 mm at f/5. The first lens to change.".to_string(), "circle-dot").on_click(cx.listener(|s, _, _, cx| s.new_lens(cx))),
+            self.tile("lens doublet".into(), "Cemented doublet".to_string(), "Two glasses that bring the colours closer together, 100 mm.".to_string(), "circle-dot").on_click(cx.listener(|s, _, _, cx| s.start_lens(Lens::doublet(), cx))),
         ];
         let reports = div().flex().flex_wrap().gap_2()
             .child(button(t, "start-zmx", "Report of an example .zmx lens", Some("layers"), Kind::Quiet, cx.listener(|s, _, w, cx| s.zmx_example(w, cx))).debug_selector(|| "start-zmx".into()))
@@ -1158,6 +1158,199 @@ mod window_tests {
         assert_eq!(page, Page::Lens);
         assert!(again.is_some_and(|f| (f - before).abs() < 1e-3), "{again:?} against {before}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The window does not go with a lens that is in no file. Save cannot write a cell that cannot be read: it names the cell and
+    /// the window stays. A lens that was saved goes without a question. Driven: the close button's own method, the buttons of the
+    /// question and the answer to the save dialog.
+    #[gpui::test]
+    fn closing_with_a_lens_that_is_not_saved_asks_and_keeps_what_save_cannot_write(cx: &mut gpui::TestAppContext) {
+        let (w, cx) = window(cx);
+        let dir = std::env::temp_dir().join(format!("wavefront-ui-close-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let close = |answer: usize, cx: &mut gpui::VisualTestContext| {
+            cx.update(|w, cx| quarter_kit::titlebar::close(w, cx));
+            assert_eq!(cx.windows().len(), 1, "the window does not go by itself");
+            assert!(cx.update(|w, _| quarter_kit::ask::is_open(w)), "the window asks before it closes");
+            cx.update(|w, cx| quarter_kit::ask::answer(answer, w, cx));
+            cx.run_until_parked();
+        };
+        w.update_in(cx, |w, _, cx| {
+            w.new_lens(cx);
+            w.change_lens(|l| l.set_cell(0, Column::Radius, "6o"), cx);
+            w.page = Page::Home;
+        });
+        close(0, cx);
+        assert_eq!((cx.windows().len(), w.read_with(cx, |w, _| w.page)), (1, Page::Home), "Cancel changes nothing");
+        close(2, cx);
+        assert!(!cx.did_prompt_for_new_path());
+        assert_eq!((cx.windows().len(), w.read_with(cx, |w, _| w.page)), (1, Page::Lens), "what Save cannot write stays open");
+        assert!(w.read_with(cx, |w, _| w.notice.clone()).is_some_and(|(t, good)| !good && t.starts_with("Not saved: surface 1: the radius")));
+        w.update_in(cx, |w, _, cx| w.change_lens(|l| l.set_cell(0, Column::Radius, "80"), cx));
+        close(2, cx);
+        assert!(cx.did_prompt_for_new_path(), "a new lens asks where to go");
+        assert_eq!(cx.windows().len(), 1);
+        let to = dir.join("mine.zmx");
+        cx.simulate_new_path_selection(move |_| Some(to));
+        cx.run_until_parked();
+        // Saved again in the question, into the file that it has now, and the window goes.
+        w.update_in(cx, |w, _, cx| w.change_lens(|l| l.set_cell(0, Column::Radius, "85"), cx));
+        close(2, cx);
+        assert_eq!(cx.windows().len(), 0);
+        assert_eq!(Lens::open(&dir.join("mine.zmx")).unwrap().0.surfaces[0].radius, "85");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A lens that another one took the place of is one Undo back, and goes with the window too: it is asked about, and Save brings it
+    /// to the front and saves it. Driven: the close button's own method, the buttons of the question and the answers to the dialogs.
+    #[gpui::test]
+    fn closing_asks_also_about_the_lens_that_another_one_took_the_place_of(cx: &mut gpui::TestAppContext) {
+        let (w, cx) = window(cx);
+        let dir = std::env::temp_dir().join(format!("wavefront-ui-close-behind-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (first, second) = (dir.join("first.zmx"), dir.join("second.zmx"));
+        let radius = |text: &str, cx: &mut gpui::VisualTestContext| w.update_in(cx, |w, _, cx| w.change_lens(|l| l.set_cell(0, Column::Radius, text), cx));
+        let saved = |file: &PathBuf| Lens::open(file).unwrap().0.surfaces[0].radius.clone();
+        let close_and_save = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|w, cx| quarter_kit::titlebar::close(w, cx));
+            assert_eq!(cx.windows().len(), 1, "the window does not go by itself");
+            assert!(cx.update(|w, _| quarter_kit::ask::is_open(w)), "the window asks before it closes");
+            cx.update(|w, cx| quarter_kit::ask::answer(2, w, cx));
+            cx.run_until_parked();
+        };
+        w.update_in(cx, |w, _, cx| w.new_lens(cx));
+        radius("80", cx);
+        w.update_in(cx, |w, _, cx| w.start_lens(Lens::doublet(), cx));
+        close_and_save(cx);
+        assert!(cx.did_prompt_for_new_path(), "the lens from before asks where to go");
+        assert_eq!(cx.windows().len(), 1);
+        let to = first.clone();
+        cx.simulate_new_path_selection(move |_| Some(to));
+        cx.run_until_parked();
+        assert_eq!(saved(&first), "80");
+        // Both lenses have a file now, and both have a change that is not in it.
+        radius("81", cx);
+        w.update_in(cx, |w, _, cx| w.new_lens(cx));
+        w.update_in(cx, |w, win, cx| w.command("lens.save-as", win, cx));
+        let to = second.clone();
+        cx.simulate_new_path_selection(move |_| Some(to));
+        cx.run_until_parked();
+        radius("91", cx);
+        close_and_save(cx);
+        assert_eq!(cx.windows().len(), 0, "nothing is left to lose");
+        assert_eq!((saved(&first), saved(&second)), ("81".to_string(), "91".to_string()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A lens that is in its file is not asked about when Undo brings it back from behind another lens. Driven: the command of the
+    /// menu and the close button's own method.
+    #[gpui::test]
+    fn a_lens_that_undo_brings_back_from_its_file_is_not_asked_about(cx: &mut gpui::TestAppContext) {
+        let (w, cx) = window(cx);
+        let dir = std::env::temp_dir().join(format!("wavefront-ui-undo-close-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.zmx");
+        std::fs::write(&file, Lens::doublet().to_zmx().unwrap()).unwrap();
+        w.update_in(cx, |w, _, cx| {
+            w.open_lens(&file, cx);
+            w.new_lens(cx);
+        });
+        w.update_in(cx, |w, win, cx| w.command("lens.undo", win, cx));
+        assert_eq!(w.read_with(cx, |w, _| w.bench.as_ref().map(|b| (b.history.now().surfaces.len(), b.unsaved()))), Some((3, false)));
+        assert!(w.read_with(cx, |w, cx| w.unsaved_work(cx).is_empty()), "nothing of it comes back at the next start");
+        cx.update(|w, cx| quarter_kit::titlebar::close(w, cx));
+        cx.run_until_parked();
+        assert_eq!(cx.windows().len(), 0, "it goes without a question");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Save as to a second file, Undo, a change and Save: the second file is written, and the first one stays as it was. Driven: the
+    /// commands of the menu and the answers to their dialogs.
+    #[gpui::test]
+    fn undo_after_save_as_does_not_lead_save_back_to_the_first_file(cx: &mut gpui::TestAppContext) {
+        let (w, cx) = window(cx);
+        let dir = std::env::temp_dir().join(format!("wavefront-ui-save-as-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (first, second) = (dir.join("first.zmx"), dir.join("second.zmx"));
+        let save_as = |to: PathBuf, cx: &mut gpui::VisualTestContext| {
+            w.update_in(cx, |w, win, cx| w.command("lens.save-as", win, cx));
+            assert!(cx.did_prompt_for_new_path(), "it asks where to go");
+            cx.simulate_new_path_selection(move |_| Some(to));
+            cx.run_until_parked();
+        };
+        let radius = |text: &str, cx: &mut gpui::VisualTestContext| w.update_in(cx, |w, _, cx| w.change_lens(|l| l.set_cell(0, Column::Radius, text), cx));
+        w.update_in(cx, |w, _, cx| w.new_lens(cx));
+        save_as(first.clone(), cx);
+        let before = std::fs::read_to_string(&first).unwrap();
+        radius("70", cx);
+        save_as(second.clone(), cx);
+        w.update_in(cx, |w, win, cx| w.command("lens.undo", win, cx));
+        radius("65", cx);
+        w.update_in(cx, |w, win, cx| w.command("lens.save", win, cx));
+        cx.run_until_parked();
+        assert!(!cx.did_prompt_for_new_path());
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), before, "the first file stays");
+        assert_eq!(Lens::open(&second).unwrap().0.surfaces[0].radius, "65");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A lens table with an index table beside it is saved as .zmx: Save names the glass whose indices are not in that file, and the
+    /// window that is closing stays so that it can be read. Driven: the commands, the answer to the save dialog and the close question.
+    #[gpui::test]
+    fn saving_a_lens_with_its_own_indices_names_the_glass(cx: &mut gpui::TestAppContext) {
+        let (w, cx) = window(cx);
+        let dir = std::env::temp_dir().join(format!("wavefront-ui-own-glass-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let lens = dir.join("my-lens.csv");
+        std::fs::write(&lens, "surface,radius_mm,thickness_mm,glass,semi_diameter_mm\n1,50,4,house,10\n2,inf,95,air,10\n").unwrap();
+        std::fs::write(dir.join("my-index.csv"), "glass,wavelength_nm,index\nhouse,550,1.5\nair,550,1\n").unwrap();
+        w.update_in(cx, |w, _, cx| w.open_lens(&lens, cx));
+        w.update_in(cx, |w, win, cx| w.command("lens.save", win, cx));
+        assert!(cx.did_prompt_for_new_path(), "a lens that was opened asks where to go");
+        let (to, file) = (dir.join("out.zmx"), dir.join("out.zmx"));
+        cx.simulate_new_path_selection(move |_| Some(to));
+        cx.run_until_parked();
+        assert!(file.is_file());
+        let told = |cx: &mut gpui::VisualTestContext| w.read_with(cx, |w, _| w.notice.clone()).is_some_and(|(t, good)| !good && t.starts_with("Saved ") && t.contains("The indices of HOUSE are not in it"));
+        assert!(told(cx));
+        w.update_in(cx, |w, _, cx| {
+            w.notice = None;
+            w.change_lens(|l| l.set_cell(0, Column::Radius, "60"), cx);
+        });
+        cx.update(|w, cx| quarter_kit::titlebar::close(w, cx));
+        cx.update(|w, cx| quarter_kit::ask::answer(2, w, cx)); // Save, in the kit's own question
+        cx.run_until_parked();
+        assert!(cx.windows().len() == 1 && told(cx), "the sentence can be read");
+        cx.update(|w, cx| quarter_kit::titlebar::close(w, cx));
+        cx.run_until_parked();
+        assert_eq!(cx.windows().len(), 0, "it is saved, so the next close asks nothing");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An example over a lens that was not saved says that Undo brings it back, as New lens does, and Undo does. Driven: the press
+    /// on the example and the command of the menu.
+    #[gpui::test]
+    fn an_example_over_an_unsaved_lens_says_how_to_get_it_back(cx: &mut gpui::TestAppContext) {
+        let (w, cx) = window(cx);
+        w.update_in(cx, |w, _, cx| {
+            w.new_lens(cx);
+            w.change_lens(|l| l.set_cell(0, Column::Radius, "80"), cx);
+            w.page = Page::Home;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let at = cx.debug_bounds("start-doublet").expect("the example is on the start page");
+        cx.simulate_click(at.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(w.read_with(cx, |w, _| w.bench.as_ref().map(|b| b.history.now().name.clone())).as_deref(), Some("Example doublet"));
+        assert!(w.read_with(cx, |w, _| w.notice.clone()).is_some_and(|(t, _)| t.contains("was not saved. Press Undo")));
+        w.update_in(cx, |w, win, cx| w.command("lens.undo", win, cx));
+        assert_eq!(w.read_with(cx, |w, _| w.bench.as_ref().map(|b| b.history.now().surfaces[0].radius.clone())).as_deref(), Some("80"));
     }
 
     /// Typing in a box of the table works the lens out again at once, and a half typed number takes the numbers away.

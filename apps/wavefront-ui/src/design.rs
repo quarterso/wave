@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::{AnyElement, Context, Div, Entity, FontWeight, PathBuilder, Role, SharedString, Stateful, Subscription, canvas, div, point, prelude::*, px};
 use quarter_kit::FollowsFocus;
+use quarter_kit::drafts::unfiled;
 use quarter_kit::input::{Input, InputEvent};
 use quarter_kit::{Kind, button, c, message, scale};
 use wavefront::editor::{Answer, COLUMNS, Column, Drawing, History, Ink, LIGHTS, Lens, Light};
@@ -19,12 +20,13 @@ struct Cell {
     _seen: Subscription,
 }
 
+/// Said when another lens takes the place of one that is in no file.
+pub const LEFT: &str = "The lens before was not saved. Press Undo to get it back.";
+
 /// The lens that is open on the page.
 pub struct Bench {
     pub history: History,
     pub answer: Result<Answer, String>,
-    /// The lens as it was last saved or opened: another one is not saved yet. None for one that was brought back.
-    saved: Option<Lens>,
     rows: Vec<[Cell; 4]>,
     lights: Vec<Cell>,
 }
@@ -36,7 +38,7 @@ impl Bench {
     }
 
     pub fn unsaved(&self) -> bool {
-        self.saved.as_ref() != Some(self.history.now())
+        self.history.unsaved()
     }
 }
 
@@ -71,13 +73,9 @@ fn put(input: &Entity<Input>, text: &str, cx: &mut Context<Wavefront>) {
 impl Wavefront {
     /// Shows a lens on the Lens page. A lens that was open before is one step of undo back.
     pub fn show_lens(&mut self, lens: Lens, cx: &mut Context<Self>) {
-        let saved = Some(lens.clone());
         match self.bench.as_mut() {
-            Some(b) => {
-                b.history.change(None, |l| *l = lens);
-                b.saved = saved;
-            }
-            None => self.bench = Some(Bench { history: History::new(lens), answer: Err(String::new()), saved, rows: vec![], lights: vec![] }),
+            Some(b) => b.history.replace(lens),
+            None => self.bench = Some(Bench { history: History::new(lens), answer: Err(String::new()), rows: vec![], lights: vec![] }),
         }
         self.page = Page::Lens;
         self.fill_boxes(cx);
@@ -87,7 +85,7 @@ impl Wavefront {
     pub fn bring_back_lens(&mut self, lens: Lens, cx: &mut Context<Self>) {
         self.show_lens(lens, cx);
         if let Some(b) = self.bench.as_mut() {
-            b.saved = None;
+            b.history.not_saved();
         }
     }
 
@@ -100,10 +98,15 @@ impl Wavefront {
     }
 
     pub fn new_lens(&mut self, cx: &mut Context<Self>) {
+        self.start_lens(Lens::new_design(), cx);
+    }
+
+    /// Starts with a lens that Wave has: the new one or an example. One that was not saved is a step of undo back, and that is said.
+    pub fn start_lens(&mut self, lens: Lens, cx: &mut Context<Self>) {
         let unsaved = self.bench.as_ref().is_some_and(Bench::unsaved);
-        self.show_lens(Lens::new_design(), cx);
+        self.show_lens(lens, cx);
         if unsaved {
-            self.say("The lens before was not saved. Press Undo to get it back.", true, cx);
+            self.say(LEFT, true, cx);
         }
     }
 
@@ -117,7 +120,7 @@ impl Wavefront {
                 let unsaved = self.bench.as_ref().is_some_and(Bench::unsaved);
                 self.remember(path);
                 self.show_lens(lens, cx);
-                let before = if unsaved { " The lens before was not saved. Press Undo to get it back." } else { "" };
+                let before = if unsaved { format!(" {LEFT}") } else { String::new() };
                 match note {
                     Some(note) => self.say(format!("{} was opened. {note}{before}", name_of(path)), true, cx),
                     None => self.say(format!("{} was opened. Save asks for a new name, so this file stays as it is.{before}", name_of(path)), true, cx),
@@ -179,6 +182,37 @@ impl Wavefront {
         }
     }
 
+    /// What would be lost if the window closed now, for the question that is asked: None when nothing is. A lens that another one
+    /// took the place of is lost too, as Undo goes with the window. The calc line comes back at the next start.
+    pub fn close_question(&self) -> Option<String> {
+        let b = self.bench.as_ref()?;
+        match (b.unsaved(), b.history.left().len()) {
+            (false, 0) => None,
+            (true, 0) => Some("this lens".into()),
+            (false, 1) => Some("the lens you had before".into()),
+            (true, 1) => Some("this lens and the one you had before".into()),
+            (front, n) => Some(format!("{} lenses", n + usize::from(front))),
+        }
+    }
+
+    /// Save, asked while the window closes. True when nothing is left to lose. Each lens comes to the front: a save that asks for
+    /// a place, or that cannot write a cell, leaves the window open. So does one that says what is not in the file, to be read.
+    pub fn save_at_close(&mut self, cx: &mut Context<Self>) -> bool {
+        self.page = Page::Lens;
+        loop {
+            if self.bench.as_ref().is_some_and(Bench::unsaved) {
+                self.save_design(false, cx);
+                if self.bench.as_ref().is_some_and(Bench::unsaved) || self.notice.as_ref().is_some_and(|n| !n.1) {
+                    return false;
+                }
+            }
+            if !self.bench.as_mut().is_some_and(|b| b.history.undo_to_left()) {
+                return true;
+            }
+            self.fill_boxes(cx);
+        }
+    }
+
     /// Saves to the file that was saved before, or asks for one. A file that was opened is never written over by itself.
     pub fn save_design(&mut self, ask: bool, cx: &mut Context<Self>) {
         let Some(lens) = self.bench.as_ref().map(|b| b.history.now().clone()) else {
@@ -214,10 +248,18 @@ impl Wavefront {
         match done {
             Ok(()) => {
                 b.history.saved_at(to.clone());
-                b.saved = Some(b.history.now().clone());
+                // At once: the window may close now, and a lens that was saved does not come back.
+                if b.history.left().is_empty() {
+                    self.drafts.done(&unfiled("lens"));
+                }
+                let own = b.history.now().own_glasses();
                 quarter_kit::save::used(&to);
                 self.remember(&to);
-                self.say(format!("Saved {}.", to.display()), true, cx);
+                if own.is_empty() {
+                    self.say(format!("Saved {}.", to.display()), true, cx);
+                } else {
+                    self.say(format!("Saved {}. The indices of {} are not in it: a .zmx file holds only the name of a glass. Keep the table with the indices.", to.display(), own.join(", ")), false, cx);
+                }
             }
             Err(e) => {
                 let _ = std::fs::remove_file(&part);

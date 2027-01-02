@@ -6241,7 +6241,7 @@ dependencies = [
 
 [[package]]
 name = "wavefront"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "png",
  "quarter-engine",
@@ -6256,7 +6256,7 @@ dependencies = [
 
 [[package]]
 name = "wavefront-ui"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "env_logger",
  "gpui",

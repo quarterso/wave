@@ -7,6 +7,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use serde_json::{from_value, json, Value};
+
 use super::super::rays::{airy, best, field_name, path, pupil, shoot, Focus, Index, Setup, Surf, Sys, FINE};
 use super::super::{fmt, reconcile};
 use super::{beam, catalogue, cloud, fields, read, read_text, system, File};
@@ -140,6 +142,9 @@ fn list(cell: &str, what: &str) -> Result<Vec<f64>, String> {
         _ => Err(format!("{what}: write one to twelve numbers with spaces between")),
     }
 }
+
+/// A surface in a draft: radius, thickness, glass, aperture, whether that stops rays, the conic and the asphere terms.
+type Kept = (String, String, String, String, bool, f64, Vec<f64>);
 
 /// What a typed table comes to.
 struct Built {
@@ -458,7 +463,8 @@ impl Lens {
             fields: angles.iter().map(|v| short(*v)).collect::<Vec<_>>().join(" "),
             wavelengths: waves.iter().map(|v| short(*v)).collect::<Vec<_>>().join(" "),
             weights: list.iter().map(|w| w.2).collect(),
-            vig,
+            // By the field as its cell has it: the factors are found by the same number.
+            vig: vig.into_iter().map(|(v, factors)| (short(v).parse().unwrap_or(v), factors)).collect(),
             tables: BTreeMap::new(),
             path: None,
         })
@@ -509,6 +515,53 @@ impl Lens {
         }
         o += &format!("SURF {}\n  TYPE STANDARD\n  CURV 0\n  DISZ 0\n", sys.surfs.len() + 1);
         Ok(o)
+    }
+
+    /// The glasses of the lens whose indices came from a table beside it. A .zmx file holds only the name of a glass.
+    pub fn own_glasses(&self) -> Vec<String> {
+        let mut all: Vec<String> = self.surfaces.iter().map(|s| s.glass.trim().to_uppercase()).filter(|g| g != "AIR" && g != "MIRROR" && self.tables.contains_key(g)).collect();
+        all.sort();
+        all.dedup();
+        all
+    }
+
+    /// The lens with every cell as typed, for the draft that the window keeps. A cell that cannot be read is in it too, and
+    /// a .zmx file has no room for one.
+    pub fn to_draft(&self) -> String {
+        let surfaces: Vec<Value> = self.surfaces.iter().map(|s| json!([s.radius, s.thickness, s.glass, s.aperture, s.clips, s.conic, s.asph])).collect();
+        json!({
+            "name": self.name, "surfaces": surfaces, "stop": self.stop, "object": self.object, "beam": self.beam, "fields": self.fields,
+            "wavelengths": self.wavelengths, "weights": self.weights, "vig": self.vig, "tables": self.tables
+        })
+        .to_string()
+    }
+
+    /// The lens of a draft. An older Wave kept the text of a .zmx file.
+    pub fn from_draft(text: &str) -> Result<Lens, String> {
+        if !text.starts_with('{') {
+            return Lens::from_zmx("lens.zmx", text);
+        }
+        let no = |e: serde_json::Error| format!("the draft: {e}");
+        let v: Value = serde_json::from_str(text).map_err(no)?;
+        let kept: Vec<Kept> = from_value(v["surfaces"].clone()).map_err(no)?;
+        let surfaces: Vec<Surface> = kept.into_iter().map(|(radius, thickness, glass, aperture, clips, conic, asph)| Surface { radius, thickness, glass, aperture, clips, conic, asph }).collect();
+        let stop: usize = from_value(v["stop"].clone()).map_err(no)?;
+        if surfaces.len() > MOST_SURFACES || stop >= surfaces.len() {
+            return Err("the draft: the surfaces or the stop are not those of a lens".into());
+        }
+        Ok(Lens {
+            name: from_value(v["name"].clone()).map_err(no)?,
+            surfaces,
+            stop,
+            object: from_value(v["object"].clone()).map_err(no)?,
+            beam: from_value(v["beam"].clone()).map_err(no)?,
+            fields: from_value(v["fields"].clone()).map_err(no)?,
+            wavelengths: from_value(v["wavelengths"].clone()).map_err(no)?,
+            weights: from_value(v["weights"].clone()).map_err(no)?,
+            vig: from_value(v["vig"].clone()).map_err(no)?,
+            tables: from_value(v["tables"].clone()).map_err(no)?,
+            path: None,
+        })
     }
 }
 
@@ -591,8 +644,13 @@ pub fn is_lens(file: &Path, text: &str) -> bool {
 #[derive(Clone, Debug)]
 pub struct History {
     now: Lens,
-    before: Vec<Lens>,
-    after: Vec<Lens>,
+    /// Which lens it is, by number. One that takes the place of another lens has the next one.
+    which: u64,
+    /// Each lens by its number as it was last saved or opened. None for one that was brought back: it is in no file.
+    saved: BTreeMap<u64, Lens>,
+    /// The steps, each with the number of its lens.
+    before: Vec<(u64, Lens)>,
+    after: Vec<(u64, Lens)>,
     /// Which cell was typed in last: letters typed one after the other in one cell are one step.
     last: Option<u64>,
 }
@@ -601,11 +659,21 @@ const STEPS: usize = 200;
 
 impl History {
     pub fn new(lens: Lens) -> History {
-        History { now: lens, before: vec![], after: vec![], last: None }
+        History { saved: BTreeMap::from([(0, lens.clone())]), now: lens, which: 0, before: vec![], after: vec![], last: None }
     }
 
     pub fn now(&self) -> &Lens {
         &self.now
+    }
+
+    /// Whether the lens is another one than in its file, or than the one that Wave began it with.
+    pub fn unsaved(&self) -> bool {
+        self.saved.get(&self.which) != Some(&self.now)
+    }
+
+    /// The lens was brought back from last time: it is in no file.
+    pub fn not_saved(&mut self) {
+        self.saved.remove(&self.which);
     }
 
     /// A change. With the same `cell` as the change before, it is part of that step.
@@ -616,10 +684,7 @@ impl History {
             return;
         }
         if cell.is_none() || cell != self.last {
-            self.before.push(std::mem::replace(&mut self.now, next));
-            if self.before.len() > STEPS {
-                self.before.remove(0);
-            }
+            self.step(self.which, next);
         } else {
             self.now = next;
         }
@@ -627,10 +692,76 @@ impl History {
         self.last = cell;
     }
 
-    /// The place that Save wrote to. It is no step of its own.
+    /// The next lens is one step. The oldest step goes when there are many, but never the last one of a lens that is in no file.
+    fn step(&mut self, which: u64, next: Lens) {
+        self.before.push((std::mem::replace(&mut self.which, which), std::mem::replace(&mut self.now, next)));
+        if self.before.len() > STEPS {
+            let left = self.left();
+            if let Some(old) = (0..self.before.len()).find(|i| !left.contains(i)) {
+                self.before.remove(old);
+            }
+        }
+    }
+
+    /// The last step of each lens that another one took the place of, and that is in no file, oldest first.
+    pub fn left(&self) -> Vec<usize> {
+        let next = |i: usize| self.before.get(i + 1).map_or(self.which, |s| s.0);
+        self.before.iter().enumerate().filter(|(i, s)| s.0 != next(*i) && self.saved.get(&s.0) != Some(&s.1)).map(|(i, _)| i).collect()
+    }
+
+    /// Undo up to the newest lens of [`History::left`]. False when there is none.
+    pub fn undo_to_left(&mut self) -> bool {
+        let Some(to) = self.left().last().copied() else { return false };
+        while self.before.len() > to {
+            self.undo();
+        }
+        true
+    }
+
+    /// All lenses that are in no file, for the draft that the window keeps: the oldest first and the one in front last. None when
+    /// there is none.
+    pub fn to_draft(&self) -> Option<String> {
+        let front = self.unsaved().then_some(&self.now);
+        let mut all: Vec<String> = self.left().into_iter().map(|i| &self.before[i].1).chain(front).map(Lens::to_draft).collect();
+        if all.len() > 1 { Some(json!(all).to_string()) } else { all.pop() }
+    }
+
+    /// The lenses of a draft, in the order of [`History::to_draft`].
+    pub fn from_draft(text: &str) -> Result<Vec<Lens>, String> {
+        if !text.starts_with('[') {
+            return Ok(vec![Lens::from_draft(text)?]);
+        }
+        let all: Vec<String> = serde_json::from_str(text).map_err(|e| format!("the draft: {e}"))?;
+        all.iter().map(|l| Lens::from_draft(l)).collect()
+    }
+
+    /// Another lens in the place of this one, as it was opened or as Wave begins it. That is a step too.
+    pub fn replace(&mut self, lens: Lens) {
+        if lens != self.now {
+            let last = self.before.iter().map(|s| s.0).max().unwrap_or(0).max(self.which);
+            self.step(last + 1, lens);
+            self.after.clear();
+            self.last = None;
+        }
+        self.saved.insert(self.which, self.now.clone());
+    }
+
+    /// The place that Save wrote to. It is no step of its own. All steps of this lens have it from now on, or Undo would bring the
+    /// file of before back and the next Save would write over that one. The steps of another lens keep theirs, unless it is this
+    /// file, which holds that lens no more: Save asks where that one goes.
     pub fn saved_at(&mut self, file: PathBuf) {
-        self.now.name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        self.now.path = Some(file);
+        let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let which = self.which;
+        let others = self.before.iter_mut().chain(self.after.iter_mut()).filter(|s| s.0 != which).map(|s| &mut s.1);
+        for l in others.chain(self.saved.values_mut()).filter(|l| l.path.as_ref() == Some(&file)) {
+            l.path = None;
+        }
+        let steps = self.before.iter_mut().chain(self.after.iter_mut()).filter(|s| s.0 == which).map(|s| &mut s.1);
+        for l in steps.chain(std::iter::once(&mut self.now)) {
+            l.name.clone_from(&name);
+            l.path = Some(file.clone());
+        }
+        self.saved.insert(which, self.now.clone());
         self.last = None;
     }
 
@@ -643,15 +774,15 @@ impl History {
     }
 
     pub fn undo(&mut self) {
-        if let Some(l) = self.before.pop() {
-            self.after.push(std::mem::replace(&mut self.now, l));
+        if let Some((which, l)) = self.before.pop() {
+            self.after.push((std::mem::replace(&mut self.which, which), std::mem::replace(&mut self.now, l)));
             self.last = None;
         }
     }
 
     pub fn redo(&mut self) {
-        if let Some(l) = self.after.pop() {
-            self.before.push(std::mem::replace(&mut self.now, l));
+        if let Some((which, l)) = self.after.pop() {
+            self.before.push((std::mem::replace(&mut self.which, which), std::mem::replace(&mut self.now, l)));
             self.last = None;
         }
     }
@@ -728,6 +859,33 @@ mod tests {
         }
     }
 
+    /// The cell of a field has 6 decimals. The vignetting of a field with more goes with it into the trace and the saved file.
+    #[test]
+    fn the_vignetting_of_a_field_with_many_decimals_is_kept() {
+        let text = Lens::new_design().to_zmx().unwrap();
+        let open = |more: &str| Lens::from_zmx("a.zmx", &text.replace("YFLN 0 2 4\n", &format!("YFLN 0 2 4.123456789\n{more}"))).unwrap();
+        let (bare, lens) = (open(""), open("VCYN 0 0 0.3\n"));
+        assert_eq!(lens.fields, "0 2 4.123457");
+        let rms = |l: &Lens| l.answer().unwrap().spots[2].spot.as_ref().unwrap().0;
+        assert!((rms(&lens) - rms(&bare)).abs() > 0.1, "the pupil of the last field is smaller: {} and {}", rms(&lens), rms(&bare));
+        let saved = lens.to_zmx().unwrap();
+        assert!(saved.contains("VCYN 0 0 0.3\n"), "{saved}");
+    }
+
+    /// A draft has every cell as it stands, also those that no .zmx file can hold. One that an older Wave kept is read too.
+    #[test]
+    fn a_draft_keeps_the_cells_that_cannot_be_read() {
+        let mut l = Lens::doublet();
+        l.set_cell(0, Column::Radius, "-");
+        l.set_cell(1, Column::Glass, "unobtanium");
+        l.set_light(Light::Fields, "0 2 x");
+        assert!(l.to_zmx().is_err());
+        assert_eq!(Lens::from_draft(&l.to_draft()).unwrap(), l);
+        let old = Lens::new_design();
+        assert_eq!(Lens::from_draft(&old.to_zmx().unwrap()).unwrap().surfaces, old.surfaces);
+        assert!(Lens::from_draft("{}").is_err() && Lens::from_draft("half a lens").is_err());
+    }
+
     #[test]
     fn a_tilted_lens_is_not_opened_for_editing() {
         let e = Lens::from_zmx("periscope.zmx", include_str!("../../example/periscope.zmx")).unwrap_err();
@@ -770,5 +928,72 @@ mod tests {
         h.undo();
         assert_eq!(h.now(), &start);
         assert!(!h.can_undo() && h.can_redo());
+    }
+
+    /// Undo and Redo after Save as stay with the file that was written last. Another lens has its own file, and a lens that was
+    /// never saved has none, also when both began as the same new lens.
+    #[test]
+    fn the_steps_of_a_lens_have_the_file_it_was_saved_to_last() {
+        let at = |h: &History| h.now().path.as_ref().map(|p| p.display().to_string());
+        let mut h = History::new(Lens::new_design());
+        h.change(None, |l| l.set_cell(0, Column::Radius, "70"));
+        h.saved_at("first.zmx".into());
+        h.change(None, |l| l.set_cell(0, Column::Radius, "80"));
+        h.undo();
+        h.saved_at("second.zmx".into());
+        h.undo();
+        assert_eq!((at(&h).as_deref(), h.now().name.as_str()), (Some("second.zmx"), "second.zmx"));
+        h.redo();
+        h.redo();
+        assert_eq!((at(&h).as_deref(), h.now().surfaces[0].radius.as_str()), (Some("second.zmx"), "80"));
+        h.replace(Lens::new_design());
+        assert_eq!(at(&h), None);
+        h.change(None, |l| l.set_cell(0, Column::Radius, "90"));
+        h.replace(Lens::new_design());
+        h.saved_at("third.zmx".into());
+        h.undo();
+        assert_eq!(at(&h), None, "a lens that was not saved does not get the file of the next one");
+        h.undo();
+        h.undo();
+        assert_eq!(at(&h).as_deref(), Some("second.zmx"));
+    }
+
+    /// A lens that is in no file stays within Undo, however many steps the next one has. A file that another lens was written over
+    /// is not its file any more: Save would write over that one in turn.
+    #[test]
+    fn a_lens_that_was_not_saved_stays_behind_the_next_one() {
+        let mut h = History::new(Lens::new_design());
+        h.saved_at("a.zmx".into());
+        h.change(None, |l| l.set_cell(0, Column::Radius, "80"));
+        h.replace(Lens::doublet());
+        for i in 0..STEPS + 50 {
+            h.change(None, |l| l.set_cell(0, Column::Radius, &format!("{}", 100 + i)));
+        }
+        h.saved_at("a.zmx".into());
+        while h.can_undo() && h.now().surfaces.len() == 3 {
+            h.undo();
+        }
+        assert_eq!((h.now().surfaces.len(), h.now().surfaces[0].radius.as_str()), (2, "80"));
+        assert_eq!(h.now().path, None);
+    }
+
+    /// The draft has each lens that is in no file, and no other one.
+    #[test]
+    fn a_draft_has_all_lenses_that_are_in_no_file() {
+        let mut h = History::new(Lens::new_design());
+        assert_eq!(h.to_draft(), None);
+        h.change(None, |l| l.set_cell(0, Column::Radius, "-"));
+        let first = h.now().clone();
+        h.replace(Lens::doublet());
+        assert_eq!(History::from_draft(&h.to_draft().unwrap()).unwrap(), [first.clone()]);
+        h.replace(Lens::new_design());
+        h.change(None, |l| l.set_cell(0, Column::Radius, "90"));
+        assert_eq!(History::from_draft(&h.to_draft().unwrap()).unwrap(), [first.clone(), h.now().clone()]);
+        h.saved_at("b.zmx".into());
+        assert!(h.undo_to_left());
+        assert_eq!(h.now(), &first);
+        h.saved_at("c.zmx".into());
+        assert!(h.to_draft().is_none() && !h.undo_to_left());
+        assert!(History::from_draft("[1]").is_err());
     }
 }
